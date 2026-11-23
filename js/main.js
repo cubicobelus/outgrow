@@ -452,8 +452,11 @@ function drawGraph() {
   const order = game.players.filter(p => p.spawned && p !== game.human).concat(game.human.spawned ? [game.human] : []);
   for (const p of order) {
     c.strokeStyle = `rgb(${p.color.join()})`; c.lineWidth = p === game.human ? 2.5 : 1.25;
+    // A fallen player's line stops at the first sample after it hit zero for good.
+    let end = t.length;
+    if (!p.alive) { while (end > 1 && tiles[end - 1][p.id] === 0 && tiles[end - 2][p.id] === 0) end--; }
     c.beginPath();
-    t.forEach((s, k) => { const x = X(s), y = Y(tiles[k][p.id] / game.landTiles); k ? c.lineTo(x, y) : c.moveTo(x, y); });
+    for (let k = 0; k < end; k++) { const x = X(t[k]), y = Y(tiles[k][p.id] / game.landTiles); k ? c.lineTo(x, y) : c.moveTo(x, y); }
     c.stroke();
   }
 }
