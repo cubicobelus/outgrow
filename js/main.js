@@ -24,6 +24,7 @@ const store = {
   get() { try { const o = JSON.parse(localStorage.getItem(this.key) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return null; } },
   set(obj) { try { localStorage.setItem(this.key, JSON.stringify(obj)); return true; } catch (e) { return false; } },
 };
+let tutorial = null; // while the tutorial runs: { step, t, size, rivalTiles }
 let game, renderer, mode = 'menu', share = 0.4, speed = 1, paused = false, acc = 0, last = 0;
 let msgTimer = 0, ended = false, watching = false, howFrom = 'menu';
 let warned = new Set(); // attacks and boats on the human already announced
@@ -72,6 +73,7 @@ function load(lineup, human) {
 
 // The menu sits over a bot-only match running in the background.
 function toMenu() {
+  leaveTutorial();
   mode = 'menu';
   document.body.classList.add('in-menu');
   showScreen('menu');
@@ -79,11 +81,77 @@ function toMenu() {
 }
 
 function startMatch() {
+  leaveTutorial();
   mode = 'game';
   document.body.classList.remove('in-menu');
   showScreen(null);
   load(lineupFromSetup, true);
   setSpeed(1);
+}
+
+// ---- tutorial: a short guided match on a tiny map, never recorded in the stats ----
+
+const COACH = [
+  'Click open land to place your start.',
+  'Click open land beside you to send troops and grow.',
+  'Troops grow toward a cap set by your land. Watch the Troops bar.',
+  'Blue is a rival. Grow until you touch it, then click its land to attack.',
+  'Arrows show fronts: gold are yours, red are attacks on you.',
+  "That's it. Biggest land at 15 minutes wins.",
+];
+
+function leaveTutorial() {
+  tutorial = null;
+  document.body.classList.remove('tutorial');
+  el('coach').hidden = true;
+  document.querySelectorAll('.focus').forEach(n => n.classList.remove('focus'));
+}
+
+function startTutorial() {
+  mode = 'game';
+  document.body.classList.remove('in-menu');
+  document.body.classList.add('tutorial');
+  showScreen(null);
+  game = makeTutorialGame();
+  game.human.peak = 0;
+  renderer = new Renderer(canvas, game);
+  renderer.resize();
+  ended = false; watching = false; paused = false; acc = 0; warned = new Set();
+  showMsg('', 0);
+  setSpeed(1);
+  tutorial = { step: 0, t: 0, size: 0, rivalTiles: game.players[1].tiles };
+  showCoach();
+}
+
+function showCoach() {
+  const last = tutorial.step === COACH.length - 1;
+  el('coachText').textContent = COACH[tutorial.step];
+  el('coachPlay').hidden = !last;
+  el('coach').hidden = false;
+  const troops = [el('troops').parentElement, el('fill').parentElement];
+  troops.forEach(n => n.classList.toggle('focus', tutorial.step === 2));
+}
+
+function finishTutorial() {
+  const o = store.get();
+  if (o) { o.tutorialDone = true; store.set(o); }
+  toMenu();
+}
+
+// Each step moves on when its condition holds; the timed steps count real seconds.
+function tutorialTick(dt) {
+  const T = tutorial, me = game.human, rival = game.players[1];
+  rival.troops = Math.min(rival.troops, 8); // stays weak
+  T.t += dt;
+  let done = false;
+  if (T.step === 0) {
+    done = me.spawned;
+    if (done) { game.phase = 'play'; game.time = 0; T.size = me.tiles; } // no countdown: straight to play
+  } else if (T.step === 1) done = me.tiles >= T.size * 3;
+  else if (T.step === 2) done = T.t >= 5;
+  else if (T.step === 3) done = game.attacks.some(a => a.attacker === me.id && a.target === rival.id) || rival.tiles < T.rivalTiles;
+  else if (T.step === 4) done = T.t >= 4;
+  if (done && T.step < COACH.length - 1) { T.step++; T.t = 0; showCoach(); }
 }
 
 function showScreen(id) {
@@ -224,7 +292,7 @@ function clickTile(clientX, clientY) {
   const troops = me.troops * share;
   // Land that connects to ours is attacked over land; anything else needs a boat.
   if (game.reachableByLand(me, i)) {
-    if (!game.launchAttack(me, target, troops)) showMsg(game.frontCount(me.id) >= game.rules.maxFronts ? `All ${game.rules.maxFronts} fronts are busy.` : 'Not enough troops to attack.', 2);
+    if (!game.launchAttack(me, target, troops)) showMsg(game.frontCount(me.id) >= game.rules.maxFronts ? `All ${game.rules.maxFronts} fronts are busy.` : tutorial && !game.touches(me.id, target) ? 'Grow until you touch that land first.' : 'Not enough troops to attack.', 2);
     return;
   }
   if (game.boats.filter(b => b.owner === me.id).length >= game.rules.maxBoats) {
@@ -331,6 +399,9 @@ el('mapGrid').addEventListener('click', e => {
 el('shares').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setShare(+b.dataset.share); });
 el('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
 el('play').addEventListener('click', startMatch);
+el('tutBtn').addEventListener('click', startTutorial);
+el('coachSkip').addEventListener('click', finishTutorial);
+el('coachPlay').addEventListener('click', finishTutorial);
 el('howBtn').addEventListener('click', () => { howFrom = 'menu'; showScreen('how'); });
 el('pauseHow').addEventListener('click', () => { howFrom = 'pause'; showScreen('how'); });
 el('statsBtn').addEventListener('click', () => { renderStats(); showScreen('statsScreen'); });
@@ -547,7 +618,8 @@ function frame(now) {
     } else {
       warnIncoming();
     }
-    if (mode === 'game') {
+    if (tutorial) tutorialTick(dt);
+    if (mode === 'game' && !tutorial) {
       // While watching after being wiped out, only the final winner ends the match.
       const result = watching ? (game.winner() ? 'lose' : null) : game.outcome();
       if (result) showEnd(result);
@@ -558,7 +630,7 @@ function frame(now) {
   el('paused').hidden = !(inGame && paused && el('pause').hidden && el('how').hidden);
   el('pauseToggle').textContent = paused ? 'Resume' : 'Pause';
   el('pauseToggle').classList.toggle('on', paused);
-  el('start').hidden = !(inGame && game.phase === 'start');
+  el('start').hidden = !(inGame && !tutorial && game.phase === 'start');
   if (inGame && game.phase === 'start') {
     el('start').textContent = `${game.human.spawned ? 'Click to move your start' : 'Click open land to place your start'}: ${Math.ceil(game.startLeft)}s`;
   }
@@ -571,4 +643,7 @@ setShare(0.4);
 setSpeed(1);
 renderSetup();
 toMenu();
+// First visit: show the tutorial, but only when storage works (and has no record of finishing it).
+// Browsers under automation (navigator.webdriver) skip it so scripted tests find the menu.
+{ const o = store.get(); if (o && !o.tutorialDone && !navigator.webdriver && store.set(o)) startTutorial(); }
 requestAnimationFrame(frame);

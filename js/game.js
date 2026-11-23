@@ -515,7 +515,7 @@ class Game {
       const p = this.players[(k + off) % n];
       if (!p.alive || !p.spawned) continue;
       p.troops += growthPerSec(p.troops, maxTroops(p.tiles)) * TICK;
-      if (p.isBot) botThink(this, p);
+      if (p.isBot && !p.passive) botThink(this, p); // passive: the tutorial's rival
     }
     const keep = [], list = this.attacks, m = list.length, offA = m ? Math.floor(this.rand() * m) : 0;
     for (let k = 0; k < m; k++) {

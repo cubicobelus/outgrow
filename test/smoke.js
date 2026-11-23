@@ -18,7 +18,7 @@ function assert(c, msg) { if (!c) throw new Error(msg); }
 // Fresh sandbox with the game scripts in index.html order (render.js and main.js need a browser).
 function load() {
   const ctx = vm.createContext({ console, Math });
-  for (const f of ['economy', 'worldmaps', 'map', 'game', 'bots']) vm.runInContext(fs.readFileSync(js(f), 'utf8'), ctx, { filename: f + '.js' });
+  for (const f of ['economy', 'worldmaps', 'map', 'game', 'bots', 'tutorial']) vm.runInContext(fs.readFileSync(js(f), 'utf8'), ctx, { filename: f + '.js' });
   return ctx;
 }
 // Runs code in the sandbox; its top-level const/class names are visible to later calls.
@@ -147,6 +147,22 @@ check('history is sampled every 2 s and peak tracks every player', () => {
   assert(h.tiles.every(r => r.length === ctx.g.players.length), 'a sample row is the wrong width');
   assert(ctx.g.players.every(p => p.peak >= p.tiles), 'peak below current tiles');
   return n + ' samples';
+});
+
+check('tutorial rival is passive: its land never changes in 30 s', () => {
+  ctx.g = run(ctx, 'makeTutorialGame()');
+  const r = run(ctx, `(function () {
+    const h = g.human, b = g.players[1];
+    if (!b.spawned || !b.tiles) return 'rival has no start';
+    let spot = null;
+    for (let y = 0; y < g.h && !spot; y++) for (let x = 0; x < g.w; x++) if (g.canSpawn(h, x, y)) { spot = [x, y]; break; }
+    if (!spot || !g.spawn(h, spot[0], spot[1])) return 'human could not spawn';
+    g.phase = 'play';
+    b.troops = 600; const t0 = b.tiles; steps(g, 30); // plenty of troops: a thinking bot would expand
+    return b.tiles === t0 && b.alive ? 'ok ' + t0 + ' tiles, human ' + h.tiles : 'rival changed: ' + t0 + ' -> ' + b.tiles;
+  })()`);
+  assert(r.startsWith('ok'), r);
+  return r;
 });
 
 const ok = results.filter(Boolean).length;
