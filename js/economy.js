@@ -29,6 +29,40 @@ const ECON = {
   battleLuck: true,    // attacks on players roll luck every luckRound seconds: cost per tile x the roll
   luckRound: 2,        // seconds per battle round
   luckSpread: 0.35,    // how wild a roll can be (log-normal spread); the same for every fight
+  // Gold and buildings (see notes/buildings-spec.md). With buildings false there is no gold, no ores and no buildings.
+  buildings: true,     // master switch for gold, ores and the five buildings
+  goldBase: 2,         // gold per second for every living player
+  goldPerTile: 0.1,    // plus this x tiles^goldExp per second
+  goldExp: 0.75,       // land income grows slower than land
+  cityGold: 3,         // gold per second from each finished City
+  mineGold: 10,        // gold per second from each finished Mine
+  priceCity: 500,      // base price of a City
+  priceFort: 400,      // base price of a Fort
+  priceMine: 400,      // base price of a Mine
+  pricePort: 600,      // base price of a Port
+  priceSiege: 800,     // base price of a Siege camp
+  priceGrowth: 1.5,    // each copy of a kind you own makes the next one cost x this
+  siegeGrowth: 1.25,   // Siege camps are used up, so their price grows per camp bought this match
+  gapCity: 8,          // minimum tiles between two Cities (any owner)
+  gapFort: 10,         // minimum tiles between two Forts
+  gapMine: 0,          // Mines go on ore, which is spread already
+  gapPort: 8,          // minimum tiles between two Ports
+  gapSiege: 6,         // minimum tiles between two Siege camps
+  siegeNear: 3,        // a Siege camp must be within this many tiles of enemy land
+  seaMin: 30,          // water bodies smaller than this many tiles are lakes: no Port, no ship
+  buildTime: 5,        // seconds to finish any building
+  cityCap: 0.06,       // each finished City raises the owner's troop cap by this share
+  fortRadius: 6,       // tiles around a Fort whose owner's land is harder to attack
+  fortBoost: 0.6,      // cost x (1 + fortBoost * (1 - distance / fortRadius)) on owned tiles, strongest Fort only
+  siegeTime: 20,       // seconds a Siege camp stays active once built
+  siegeRadius: 6,      // enemy tiles this close to a Siege camp defend as fresh ground against its owner
+  siegeFort: 2,        // Forts within siegeRadius + this give no boost against an active siege's owner
+  portRange: 25,       // a Port ship hunts boats this many tiles from its Port
+  shipSpeed: 16,       // tiles per second
+  portDps: 0.02,       // troops per second taken from a boat, as a share of the Port owner's cap
+  shipReach: 2,        // a ship damages a boat within this many tiles
+  orePerLand: 450,     // one ore spot per this many land tiles (hills and mountains only)
+  oreGap: 12,          // ore spots are at least this many tiles apart
 };
 
 // Terrain ids index this table. Water cannot be taken. mult raises the cost of a tile and

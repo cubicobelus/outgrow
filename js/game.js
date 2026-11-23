@@ -34,6 +34,18 @@ class Game {
     this.startLeft = this.rules.spawnTime;
     this.landTiles = 0;
     for (const t of map.terrain) if (t !== WATER) this.landTiles++;
+    this.buildings = [];            // see build(): { id, kind, owner, tile, x, y, done, doneAt, until, ship }
+    this.buildingMap = new Map();   // tile -> building
+    this.nextBuildingId = 1;
+    this.splashes = [];             // where a port ship sank a boat: { x, y, until }
+    this.ores = [];                 // ore spots (tile indices), the only place for a Mine
+    this.oreSet = new Set();
+    this.seaId = null;              // lazily: water body id per tile, -1 for land
+    this.seaSize = [];
+    this.bfsPrev = new Int32Array(this.w * this.h);
+    this.bfsMark = new Int32Array(this.w * this.h);
+    this.bfsStamp = 0;
+    if (this.rules.buildings) this.placeOres(seed);
     this.human = this.addPlayer('You', PLAYER_COLORS[0], null);
     const counts = {};
     lineup.forEach((type, b) => {
@@ -47,6 +59,7 @@ class Game {
       id: this.players.length, name, color, isBot: !!botType, botType, alive: true, spawned: false,
       troops: 0, tiles: 0, peak: 0, kills: 0, sumX: 0, sumY: 0, border: new Set(), nextThink: 0,
       spawnAt: 0.5 + this.rand() * (this.rules.spawnTime - 1.5), // when a bot places its start
+      gold: 0, goldRate: 0, built: {}, // gold, last tick's gold per second, copies bought this match per kind
     };
     this.players.push(p);
     return p;
@@ -89,6 +102,7 @@ class Game {
     }
     this.owner[i] = pid;
     this.takenAt[i] = this.time;
+    if (this.buildings.length) this.captureBuilding(i, pid);
     if (pid !== NEUTRAL) {
       const p = this.players[pid];
       p.tiles++; p.sumX += x; p.sumY += y;
@@ -132,7 +146,7 @@ class Game {
     }
     p.spawned = true;
     p.spawnX = cx; p.spawnY = cy;
-    p.troops = maxTroops(p.tiles) * this.rules.startTroopsFrac;
+    p.troops = this.capOf(p) * this.rules.startTroopsFrac;
     return true;
   }
 
@@ -296,10 +310,16 @@ class Game {
 
   // Fresh ground: how much of its owner's defense a tile has, from
   // freshWeak the moment it is taken up to 1 after freshTime seconds. Always 1 with the rule off.
-  freshness(i) {
-    if (!this.rules.freshGround) return 1;
-    const age = this.time - this.takenAt[i];
-    return age >= this.rules.freshTime ? 1 : this.rules.freshWeak + (1 - this.rules.freshWeak) * age / this.rules.freshTime;
+  // With `attacker` given, an active Siege camp of that player makes enemy tiles in its radius
+  // defend as just taken.
+  freshness(i, attacker) {
+    let f = 1;
+    if (this.rules.freshGround) {
+      const age = this.time - this.takenAt[i];
+      f = age >= this.rules.freshTime ? 1 : this.rules.freshWeak + (1 - this.rules.freshWeak) * age / this.rules.freshTime;
+    }
+    if (attacker !== undefined && this.buildings.length && f > this.rules.freshWeak && this.sieged(i, attacker)) f = this.rules.freshWeak;
+    return f;
   }
 
   // Battle luck: every luckRound seconds an attack on a player rolls a
@@ -328,8 +348,9 @@ class Game {
       return cost;
     }
     const d = this.players[target];
-    return (this.rules.tileCost + this.rules.defenseMult * this.freshness(i) * d.troops / Math.max(1, d.tiles)) * mult *
+    const cost = (this.rules.tileCost + this.rules.defenseMult * this.freshness(i, attacker) * d.troops / Math.max(1, d.tiles)) * mult *
       (1 + this.rules.sizePenalty * this.players[attacker].tiles / this.landTiles);
+    return this.buildings.length ? cost * this.fortFactor(i, target, attacker) : cost;
   }
 
   stepAttack(a) {
@@ -381,7 +402,7 @@ class Game {
       if (a.troops < cost) { spent = true; break; }
       a.troops -= cost;
       // The defender loses the troops that held the tile (fewer on fresh ground).
-      if (def) def.troops -= Math.min(def.troops, this.freshness(i) * def.troops / Math.max(1, def.tiles));
+      if (def) def.troops -= Math.min(def.troops, this.freshness(i, attacker.id) * def.troops / Math.max(1, def.tiles));
       this.setOwner(i, attacker.id);
       if (a.edge) a.edge.add(i);
       if (def) this.clashes.push({ i, until: this.time + 0.6 });
@@ -514,7 +535,7 @@ class Game {
     for (let k = 0; k < n; k++) {
       const p = this.players[(k + off) % n];
       if (!p.alive || !p.spawned) continue;
-      p.troops += growthPerSec(p.troops, maxTroops(p.tiles)) * TICK;
+      p.troops += growthPerSec(p.troops, this.capOf(p)) * TICK;
       if (p.isBot && !p.passive) botThink(this, p); // passive: the tutorial's rival
     }
     const keep = [], list = this.attacks, m = list.length, offA = m ? Math.floor(this.rand() * m) : 0;
@@ -525,8 +546,234 @@ class Game {
     }
     this.attacks = keep;
     this.stepBoats();
+    if (this.rules.buildings) { this.stepBuildings(); this.stepShips(); }
     for (const p of this.players) if (p.tiles > p.peak) p.peak = p.tiles;
     if (this.ticks++ % this.sampleEvery === 0) this.record();
+  }
+
+  // ---- Gold and buildings -------------------------------------------------------------------
+
+  // Ore spots on hills and mountains from their own generator, so the game's rand never moves.
+  placeOres(seed) {
+    const rng = mulberry32(seed ^ 0x6f726531), t = this.map.terrain, cand = [];
+    for (let i = 0; i < t.length; i++) if (t[i] === HILLS || t[i] === MOUNTAINS) cand.push(i);
+    for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const v = cand[i]; cand[i] = cand[j]; cand[j] = v; }
+    const want = Math.max(1, Math.floor(this.landTiles / this.rules.orePerLand)), gap2 = this.rules.oreGap ** 2;
+    for (const c of cand) {
+      if (this.ores.length >= want) break;
+      const x = c % this.w, y = (c - x) / this.w;
+      if (this.ores.every(o => (o % this.w - x) ** 2 + (Math.floor(o / this.w) - y) ** 2 >= gap2)) this.ores.push(c);
+    }
+    this.oreSet = new Set(this.ores);
+  }
+
+  buildingAt(tile) { return this.buildingMap.get(tile) || null; }
+
+  // The owner's troop cap, with +cityCap for each finished City.
+  capOf(p) {
+    let cities = 0;
+    for (const b of this.buildings) if (b.kind === 'city' && b.done && b.owner === p.id) cities++;
+    return maxTroops(p.tiles) * (1 + this.rules.cityCap * cities);
+  }
+
+  // Gold per second now: base + land + finished Cities and Mines.
+  goldRateOf(p) {
+    let r = this.rules.goldBase + this.rules.goldPerTile * Math.pow(p.tiles, this.rules.goldExp);
+    for (const b of this.buildings) if (b.done && b.owner === p.id) {
+      if (b.kind === 'city') r += this.rules.cityGold; else if (b.kind === 'mine') r += this.rules.mineGold;
+    }
+    return r;
+  }
+
+  price(p, kind) {
+    const R = this.rules, base = R['price' + kind[0].toUpperCase() + kind.slice(1)];
+    if (kind === 'siege') return Math.round(base * Math.pow(R.siegeGrowth, p.built.siege || 0));
+    let n = 0;
+    for (const b of this.buildings) if (b.kind === kind && b.owner === p.id) n++;
+    return Math.round(base * Math.pow(R.priceGrowth, n));
+  }
+
+  // Water body ids (sea or lake), found once.
+  seaOf(i) {
+    if (!this.seaId) {
+      const id = this.seaId = new Int32Array(this.w * this.h).fill(-1);
+      for (let s = 0; s < id.length; s++) {
+        if (!this.isWater(s) || id[s] !== -1) continue;
+        const n = this.seaSize.length, stack = [s]; let size = 0;
+        id[s] = n;
+        while (stack.length) { const t = stack.pop(); size++; for (const j of this.neighbors(t)) if (this.isWater(j) && id[j] === -1) { id[j] = n; stack.push(j); } }
+        this.seaSize.push(size);
+      }
+    }
+    return this.seaId[i];
+  }
+
+  // A water tile boats can sail from: part of a body of at least seaMin tiles.
+  isSea(i) { const k = this.seaOf(i); return k >= 0 && this.seaSize[k] >= this.rules.seaMin; }
+
+  // The sea tile a Port's ship calls home: the first sea tile next to the port.
+  portHome(tile) { for (const j of this.neighbors(tile)) if (this.isSea(j)) return j; return -1; }
+
+  // Null when p may build `kind` on `tile`, else a short reason for the UI.
+  canBuild(p, kind, tile) {
+    const R = this.rules, w = this.w;
+    if (!R.buildings) return 'Buildings are off';
+    if (this.phase === 'start') return 'Wait for the start to end';
+    if (!p.alive || !p.spawned || this.owner[tile] !== p.id) return 'Not your land';
+    if (this.time - this.takenAt[tile] < R.freshTime) return 'Land just taken: wait a moment';
+    if (this.buildingMap.has(tile)) return 'Something is already built here';
+    const x = tile % w, y = (tile - x) / w;
+    if (kind === 'mine' && !this.oreSet.has(tile)) return 'Mines go on ore';
+    if (kind === 'port' && this.portHome(tile) < 0) return 'Ports go on the coast';
+    if (kind === 'siege') {
+      const r = R.siegeNear; let near = false;
+      for (let yy = Math.max(0, y - r); yy <= Math.min(this.h - 1, y + r) && !near; yy++) {
+        for (let xx = Math.max(0, x - r); xx <= Math.min(w - 1, x + r); xx++) {
+          const o = this.owner[yy * w + xx];
+          if (o !== NEUTRAL && o !== p.id && (xx - x) ** 2 + (yy - y) ** 2 <= r * r) { near = true; break; }
+        }
+      }
+      if (!near) return 'Siege camps go near an enemy border';
+    }
+    const gap = R['gap' + kind[0].toUpperCase() + kind.slice(1)];
+    if (gap > 0) for (const b of this.buildings) if (b.kind === kind && (b.x - x) ** 2 + (b.y - y) ** 2 < gap * gap) return 'Too close to another ' + kind;
+    if (p.gold < this.price(p, kind)) return 'Not enough gold';
+    return null;
+  }
+
+  // Pays and starts a building; it works once `buildTime` is up. Returns false when canBuild says no.
+  build(p, kind, tile) {
+    if (this.canBuild(p, kind, tile)) return false;
+    p.gold -= this.price(p, kind);
+    p.built[kind] = (p.built[kind] || 0) + 1;
+    const x = tile % this.w, y = (tile - x) / this.w, doneAt = this.time + this.rules.buildTime;
+    const b = { id: this.nextBuildingId++, kind, owner: p.id, tile, x, y, done: false, doneAt,
+      until: kind === 'siege' ? doneAt + this.rules.siegeTime : null, ship: null };
+    this.buildings.push(b);
+    this.buildingMap.set(tile, b);
+    return true;
+  }
+
+  removeBuilding(b) {
+    this.buildings = this.buildings.filter(c => c !== b);
+    this.buildingMap.delete(b.tile);
+  }
+
+  // Called by setOwner after the tile changed hands.
+  captureBuilding(i, pid) {
+    const b = this.buildingMap.get(i);
+    if (!b || b.owner === pid) return;
+    if (pid === NEUTRAL || !b.done || b.kind === 'fort' || b.kind === 'siege') { this.removeBuilding(b); return; }
+    b.owner = pid;
+    if (b.ship) b.ship.target = null;
+  }
+
+  // The Siege camp of `attacker` that is active and covers tile i, if any (enemy tiles only).
+  sieged(i, attacker) {
+    if (this.owner[i] === attacker) return false;
+    const R = this.rules, x = i % this.w, y = (i - x) / this.w;
+    for (const b of this.buildings) {
+      if (b.kind === 'siege' && b.done && b.owner === attacker && (b.x - x) ** 2 + (b.y - y) ** 2 <= R.siegeRadius ** 2) return true;
+    }
+    return false;
+  }
+
+  // Multiplier on the cost of the defender's tile i from the strongest finished Fort of the defender.
+  fortFactor(i, target, attacker) {
+    const R = this.rules, x = i % this.w, y = (i - x) / this.w;
+    let best = 0, sieges = null;
+    for (const b of this.buildings) {
+      if (b.kind !== 'fort' || !b.done || b.owner !== target) continue;
+      const d = Math.sqrt((b.x - x) ** 2 + (b.y - y) ** 2);
+      if (d >= R.fortRadius) continue;
+      const boost = R.fortBoost * (1 - d / R.fortRadius);
+      if (boost <= best) continue;
+      if (!sieges) sieges = this.buildings.filter(c => c.kind === 'siege' && c.done && c.owner === attacker);
+      const lim = (R.siegeRadius + R.siegeFort) ** 2;
+      if (sieges.some(c => (c.x - b.x) ** 2 + (c.y - b.y) ** 2 <= lim)) continue;
+      best = boost;
+    }
+    return 1 + best;
+  }
+
+  // Finishes buildings, ends Siege camps, pays gold.
+  stepBuildings() {
+    let expired = false;
+    for (const b of this.buildings) {
+      if (!b.done && this.time >= b.doneAt - 1e-9) {
+        b.done = true;
+        if (b.kind === 'port' && !b.ship) { const h = this.portHome(b.tile); b.ship = { tile: h, x: h % this.w, y: Math.floor(h / this.w), target: null }; }
+      }
+      if (b.kind === 'siege' && b.done && this.time >= b.until) expired = true;
+    }
+    if (expired) for (const b of this.buildings.slice()) if (b.kind === 'siege' && b.done && this.time >= b.until) this.removeBuilding(b);
+    for (const p of this.players) {
+      if (!p.alive || !p.spawned) continue;
+      p.goldRate = this.goldRateOf(p);
+      p.gold += p.goldRate * TICK;
+    }
+    if (this.splashes.length) this.splashes = this.splashes.filter(s => s.until > this.time);
+  }
+
+  // Port ships: hunt the nearest enemy boat in range of their port, wear it down, then go home.
+  stepShips() {
+    const R = this.rules, w = this.w;
+    for (const b of this.buildings) {
+      const s = b.ship;
+      if (b.kind !== 'port' || !b.done || !s) continue;
+      // Target: nearest enemy boat within portRange of the port (to the ship).
+      let tgt = null, bd = Infinity, tx = 0, ty = 0;
+      for (const boat of this.boats) {
+        if (boat.owner === b.owner) continue;
+        const bt = boat.path[Math.min(boat.path.length - 1, Math.floor(boat.pos))];
+        const bx = bt % w, by = (bt - bx) / w;
+        if ((bx - b.x) ** 2 + (by - b.y) ** 2 > R.portRange ** 2) continue;
+        const d = (bx - s.x) ** 2 + (by - s.y) ** 2;
+        if (d < bd) { bd = d; tgt = boat; tx = bx; ty = by; }
+      }
+      s.target = tgt;
+      let goal, reach;
+      if (tgt) { goal = ty * w + tx; reach = R.shipReach; } else { goal = this.portHome(b.tile); reach = 0; }
+      if (goal < 0) continue;
+      const gx = goal % w, gy = (goal - gx) / w;
+      if (tgt && bd <= reach * reach) {
+        tgt.troops -= R.portDps * this.capOf(this.players[b.owner]) * TICK;
+        if (tgt.troops <= 0) {
+          this.boats = this.boats.filter(c => c !== tgt);
+          this.splashes.push({ x: tx, y: ty, until: this.time + 1 });
+          s.target = null;
+        }
+        continue;
+      }
+      if (s.x === gx && s.y === gy) continue;
+      this.moveShip(s, goal, reach);
+    }
+  }
+
+  // Moves a ship shipSpeed * TICK tiles along the shortest sea route (breadth first) towards `goal`,
+  // stopping within `reach` tiles of it.
+  moveShip(s, goal, reach) {
+    const w = this.w, prev = this.bfsPrev, mark = this.bfsMark, stamp = ++this.bfsStamp;
+    const gx = goal % w, gy = (goal - gx) / w, r2 = reach * reach;
+    const start = Math.round(s.y) * w + Math.round(s.x);
+    const queue = [start]; mark[start] = stamp; prev[start] = -1;
+    let found = -1;
+    for (let qi = 0; qi < queue.length; qi++) {
+      const t = queue[qi], x = t % w, y = (t - x) / w;
+      if ((x - gx) ** 2 + (y - gy) ** 2 <= r2) { found = t; break; }
+      for (const j of this.seaSteps(t)) if (mark[j] !== stamp) { mark[j] = stamp; prev[j] = t; queue.push(j); }
+    }
+    if (found < 0) return;
+    const path = [];
+    for (let t = found; t !== -1; t = prev[t]) path.push(t);
+    path.reverse();
+    let budget = this.rules.shipSpeed * TICK, k = 1;
+    while (budget > 0 && k < path.length) {
+      const nx = path[k] % w, ny = Math.floor(path[k] / w), dx = nx - s.x, dy = ny - s.y, d = Math.sqrt(dx * dx + dy * dy);
+      if (d <= budget) { s.x = nx; s.y = ny; budget -= d; k++; }
+      else { s.x += dx / d * budget; s.y += dy / d * budget; budget = 0; }
+    }
+    s.tile = Math.round(s.y) * w + Math.round(s.x);
   }
 
   // One history sample (no random numbers, so it cannot change a match). Past 600 samples every other one is dropped.

@@ -168,7 +168,7 @@ function botThink(game, p) {
   if (firstMove(game, p, T.delay)) return;
   p.nextThink = game.time + P.think * (0.6 + game.rand() * 0.8);
   if (T.chaos) return chaosThink(game, p, T);
-  const cap = maxTroops(p.tiles);
+  const cap = game.capOf(p);
   if (game.frontCount(p.id) >= Math.floor(P.fronts)) return;
   if (game.rand() < T.idle) return;
 
@@ -213,11 +213,11 @@ function chaosThink(game, p, T) {
   if (r() < T.idle) return;
   // A blunder: the plainly bad moves a new player makes, so Easy is beatable on purpose.
   if (T.blunder && r() < T.blunder) return blunder(game, p, r);
-  if (p.troops < (0.1 + r() * 0.8) * maxTroops(p.tiles)) return;
+  if (p.troops < (0.1 + r() * 0.8) * game.capOf(p)) return;
   const share = 0.1 + r() * 0.7;
   const near = neighbourIds(game, p);
   if (near.length && r() < T.hit) {
-    const sore = near.filter(q => game.grudge(p, q.id) > 0.1 * maxTroops(p.tiles));
+    const sore = near.filter(q => game.grudge(p, q.id) > 0.1 * game.capOf(p));
     const who = sore.length && r() < 0.5 ? sore : near;
     const hitShare = T.hitShare[0] + (share - 0.1) / 0.7 * (T.hitShare[1] - T.hitShare[0]);
     game.launchAttack(p, who[Math.floor(r() * who.length)].id, p.troops * hitShare);
@@ -231,7 +231,7 @@ function patientThink(game, p, E) {
   if (firstMove(game, p, E.delay)) return;
   const L = lean(game, p, E);
   p.nextThink = game.time + E.think * (0.7 + game.rand() * 0.6);
-  const cap = maxTroops(p.tiles);
+  const cap = game.capOf(p);
   const busy = target => game.attacks.some(a => a.attacker === p.id && a.target === target);
   const near = neighbourIds(game, p);
   const openCost = game.rules.tileCost * AVG_TERRAIN;

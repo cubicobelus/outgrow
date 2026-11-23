@@ -165,6 +165,248 @@ check('tutorial rival is passive: its land never changes in 30 s', () => {
   return r;
 });
 
+// ---- Gold and buildings. A crafted game: human (id 0) and passive bots 1 and 2 on a flat block of land.
+const BH = `
+  function mkb(over, seed) {
+    seed = seed || 31676;
+    const g = new Game(generateMap(220, 140, seed), seed, ['easy', 'easy'], over || {});
+    g.players[1].passive = true; g.players[2].passive = true;
+    for (const p of g.players) { p.spawned = true; }
+    g.phase = 'play'; g.time = 100;
+    return g;
+  }
+  function disc(g, p, cx, cy, r) {
+    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+      if (x < 0 || y < 0 || x >= g.w || y >= g.h || (x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
+      const i = y * g.w + x; if (g.isLand(i) && g.owner[i] !== p.id) g.setOwner(i, p.id);
+    }
+  }
+  // Centre of a 25 x 13 block of land, so two discs can face each other.
+  function block(g) {
+    for (let cy = 8; cy < g.h - 8; cy++) for (let cx = 14; cx < g.w - 14; cx++) {
+      let ok = true;
+      for (let y = cy - 6; y <= cy + 6 && ok; y++) for (let x = cx - 12; x <= cx + 12; x++) if (!g.isLand(y * g.w + x)) { ok = false; break; }
+      if (ok) return [cx, cy];
+    }
+    return null;
+  }
+  // human holds a disc left of (cx,cy), bot 1 a disc right of it, 2 tiles of gap between their land.
+  function duel(over) {
+    const g = mkb(over), [cx, cy] = block(g);
+    disc(g, g.players[0], cx - 6, cy, 5); disc(g, g.players[1], cx + 6, cy, 5);
+    g.time += 30; g.players[0].gold = 100000; g.players[1].gold = 100000; g.players[0].troops = 5000; g.players[1].troops = 5000;
+    g.cx = cx; g.cy = cy;
+    return g;
+  }
+  function calm(g) { g.players[0].troops = 5000; g.players[1].troops = 5000; g.players[2].troops = 5000; }
+  function T(g, x, y) { return y * g.w + x; }
+  // A coastal start on the biggest landmass: [game, tile on the coast owned by the human].
+  function coast(over) {
+    const g = mkb(over), id = g.map.landId, sizes = {};
+    for (const v of id) if (v >= 0) sizes[v] = (sizes[v] || 0) + 1;
+    const main = Object.keys(sizes).map(Number).sort((a, b) => sizes[b] - sizes[a])[0];
+    let t = -1;
+    for (let i = 0; i < id.length; i++) if (id[i] === main && g.portHome(i) >= 0) { t = i; break; }
+    disc(g, g.players[0], t % g.w, Math.floor(t / g.w), 3);
+    g.time += 30; g.players[0].gold = 100000; g.players[0].troops = 5000;
+    return [g, t];
+  }
+  // A boat sitting 'len' sea tiles from the port (boatSpeed 0 so it stays there).
+  function stuckBoat(g, port, troops, len) {
+    const h = g.portHome(port), prev = new Map([[h, -1]]), q = [h];
+    for (let k = 0; k < q.length; k++) for (const j of g.seaSteps(q[k])) if (!prev.has(j)) { prev.set(j, q[k]); q.push(j); }
+    let far = q.find(t => Math.hypot(t % g.w - h % g.w, Math.floor(t / g.w) - Math.floor(h / g.w)) >= len);
+    const path = []; for (let t = far; t !== -1; t = prev.get(t)) path.push(t);
+    g.rules.boatSpeed = 0;
+    const b = { owner: 1, target: 0, troops, path: path.reverse(), pos: 0, land: port };
+    g.boats.push(b); return b;
+  }
+`;
+const bctx = (() => { try { const c = load(); run(c, HELPERS + BH); return c; } catch (e) { console.log('FAIL load building helpers', e.message); return null; } })();
+const rb = code => run(bctx, code);
+
+check('buildings: gold accrues and the rate grows with land', () => {
+  const r = rb(`(function () {
+    const g = mkb(), h = g.players[0], [cx, cy] = block(g);
+    disc(g, h, cx, cy, 3); const r1 = g.goldRateOf(h), t1 = h.tiles;
+    steps(g, 10);
+    const got = h.gold; disc(g, h, cx, cy, 8);
+    return { r1, r2: g.goldRateOf(h), got, want: r1 * 10, t1, t2: h.tiles };
+  })()`);
+  assert(Math.abs(r.got - r.want) < 0.5, 'gold ' + r.got + ' want ' + r.want);
+  assert(r.t2 > r.t1 && r.r2 > r.r1, 'rate did not grow with land: ' + r.r1 + ' -> ' + r.r2);
+  return 'rate ' + r.r1.toFixed(2) + ' -> ' + r.r2.toFixed(2) + '/s';
+});
+
+check('buildings: prices rise x1.5 per copy, Siege x1.25 per camp bought', () => {
+  const r = rb(`(function () {
+    const g = duel({ gapCity: 1 }), h = g.players[0], cx = g.cx, cy = g.cy, out = [g.price(h, 'city')];
+    g.build(h, 'city', T(g, cx - 6, cy)); out.push(g.price(h, 'city'));
+    g.build(h, 'city', T(g, cx - 6, cy + 4)); out.push(g.price(h, 'city'));
+    out.push(g.price(h, 'siege'));
+    g.build(h, 'siege', T(g, cx - 1, cy)); out.push(g.price(h, 'siege'), g.price(h, 'fort'));
+    return out;
+  })()`);
+  assert(r.join() === '500,750,1125,800,1000,400', 'prices ' + r.join());
+  return r.join(' ');
+});
+
+check('buildings: canBuild gives every reason', () => {
+  const r = rb(`(function () {
+    const g = duel(), h = g.players[0], cx = g.cx, cy = g.cy, o = {};
+    const own = T(g, cx - 6, cy), far = T(g, cx - 10, cy);
+    o.none = g.canBuild(h, 'city', own);
+    o.notyours = g.canBuild(h, 'city', T(g, cx + 6, cy));
+    g.setOwner(far, 0); o.fresh = g.canBuild(h, 'city', far);
+    g.build(h, 'city', own); o.built = g.canBuild(h, 'fort', own);
+    o.close = g.canBuild(h, 'city', T(g, cx - 6, cy + 3));
+    o.mine = g.canBuild(h, 'mine', T(g, cx - 6, cy - 3));
+    o.port = g.canBuild(h, 'port', T(g, cx - 6, cy - 3));
+    o.siege = g.canBuild(h, 'siege', T(g, cx - 9, cy + 3));
+    h.gold = 10; o.gold = g.canBuild(h, 'fort', T(g, cx - 6, cy - 4));
+    return o;
+  })()`);
+  const want = { none: null, notyours: 'Not your land', fresh: 'Land just taken: wait a moment', built: 'Something is already built here',
+    close: 'Too close to another city', mine: 'Mines go on ore', port: 'Ports go on the coast',
+    siege: 'Siege camps go near an enemy border', gold: 'Not enough gold' };
+  for (const k in want) assert(r[k] === want[k], k + ': got ' + r[k] + ', want ' + want[k]);
+  return Object.keys(want).length + ' reasons';
+});
+
+check('buildings: a finished City raises the cap 6%, a building one does not', () => {
+  const r = rb(`(function () {
+    const g = duel(), h = g.players[0], base = g.capOf(h);
+    g.build(h, 'city', T(g, g.cx - 6, g.cy)); const during = g.capOf(h);
+    steps(g, 5.5); return [base, during, g.capOf(h), maxTroops(h.tiles)];
+  })()`);
+  assert(r[1] === r[0], 'cap changed while building');
+  assert(Math.abs(r[2] / r[3] - 1.06) < 1e-9, 'cap ' + r[2] + ' vs ' + r[3]);
+  return r[3].toFixed(0) + ' -> ' + r[2].toFixed(0);
+});
+
+check('buildings: a Fort raises attack cost near it, not past the radius, and dies when taken', () => {
+  const r = rb(`(function () {
+    const g = duel(), h = g.players[0], b = g.players[1], cx = g.cx, cy = g.cy;
+    const fort = T(g, cx + 6, cy), near = T(g, cx + 3, cy), edge = T(g, cx + 6 + 5, cy), out = T(g, cx + 6 - 7 + 0, cy + 5);
+    calm(g); const c0 = [g.tileCost(near, 1, 0), g.tileCost(edge, 1, 0), g.tileCost(out, 1, 0)];
+    g.build(b, 'fort', fort); const building = g.tileCost(near, 1, 0);
+    steps(g, 5.5); calm(g);
+    const c1 = [g.tileCost(near, 1, 0), g.tileCost(edge, 1, 0), g.tileCost(out, 1, 0)];
+    const d = 3, want = 1 + 0.6 * (1 - d / 6);
+    g.setOwner(fort, 0);
+    return { c0, c1, building, want, gone: g.buildingAt(fort) === null, n: g.buildings.length, d6: Math.hypot(out % g.w - fort % g.w, Math.floor(out / g.w) - Math.floor(fort / g.w)) };
+  })()`);
+  assert(r.building === r.c0[0], 'boost while still building');
+  assert(Math.abs(r.c1[0] / r.c0[0] - r.want) < 1e-9, 'near ratio ' + r.c1[0] / r.c0[0] + ' want ' + r.want);
+  assert(r.c1[1] > r.c0[1] && r.c1[2] === r.c0[2], 'edge/out: ' + r.c1 + ' vs ' + r.c0 + ' (out is ' + r.d6.toFixed(1) + ' tiles away)');
+  assert(r.gone && r.n === 0, 'fort not destroyed on capture');
+  return 'x' + (r.c1[0] / r.c0[0]).toFixed(2) + ' at 3 tiles';
+});
+
+check('buildings: a Siege camp makes enemy tiles fresh for its owner only, mutes forts in range, expires after 20 s', () => {
+  const r = rb(`(function () {
+    const g = duel(), h = g.players[0], b = g.players[1], cx = g.cx, cy = g.cy;
+    const fort = T(g, cx + 6, cy), tile = T(g, cx + 3, cy), siege = T(g, cx - 1, cy);
+    g.build(b, 'fort', fort); steps(g, 5.5); calm(g);
+    const o = { fortAll: g.tileCost(tile, 1, 0), plain: g.freshness(tile, 0), baseNoFort: g.tileCost(T(g, cx + 2, cy + 4), 1, 0) };
+    g.build(h, 'siege', siege); steps(g, 5.5); calm(g);
+    o.fresh0 = g.freshness(tile, 0); o.fresh2 = g.freshness(tile, 2); o.freshNone = g.freshness(tile);
+    o.cost0 = g.tileCost(tile, 1, 0); o.cost2 = g.tileCost(tile, 1, 2);
+    o.mine = g.freshness(T(g, cx - 5, cy), 1);
+    steps(g, 20); calm(g);
+    o.after = g.tileCost(tile, 1, 0); o.left = g.buildings.filter(x => x.kind === 'siege').length;
+    return o;
+  })()`);
+  assert(r.plain === 1 && r.freshNone === 1 && r.fresh2 === 1, 'freshness changed without a siege');
+  assert(Math.abs(r.fresh0 - 0.3) < 1e-9, 'siege owner freshness ' + r.fresh0);
+  assert(r.cost0 < r.cost2 * 0.5, 'siege owner cost ' + r.cost0 + ' vs other ' + r.cost2);
+  assert(r.cost2 > r.fortAll * 0.99, 'fort lost its boost against someone else');
+  assert(r.after === r.fortAll && r.left === 0, 'siege did not expire: ' + r.after + ' vs ' + r.fortAll + ', ' + r.left + ' left');
+  return 'cost ' + r.fortAll.toFixed(0) + ' -> ' + r.cost0.toFixed(0) + ' (others ' + r.cost2.toFixed(0) + ')';
+});
+
+check('buildings: a Port ship sinks a small boat and only weakens a big one', () => {
+  const r = rb(`(function () {
+    const [g, t] = coast(), h = g.players[0];
+    if (!g.build(h, 'port', t)) return { err: g.canBuild(h, 'port', t) };
+    steps(g, 5.2);
+    const small = stuckBoat(g, t, 100, 10); for (let k = 0; k < 40 && g.boats.indexOf(small) >= 0; k++) g.step();
+    const sunk = g.boats.indexOf(small) < 0, splash = g.splashes.length;
+    const big = stuckBoat(g, t, 1e7, 10); steps(g, 3);
+    return { sunk, splash, still: g.boats.indexOf(big) >= 0, hurt: 1e7 - big.troops, ship: g.buildings[0].ship };
+  })()`);
+  assert(!r.err, 'could not build a port: ' + r.err);
+  assert(r.sunk && r.splash >= 1, 'small boat survived or no splash');
+  assert(r.still && r.hurt > 0 && r.hurt < 1e6, 'big boat: still=' + r.still + ' hurt=' + r.hurt);
+  return 'big boat lost ' + r.hurt.toFixed(0) + ' troops in 3 s';
+});
+
+check('buildings: a Mine adds 10 gold/s and only goes on ore', () => {
+  const r = rb(`(function () {
+    const g = mkb(), h = g.players[0], ore = g.ores[0], x = ore % g.w, y = Math.floor(ore / g.w);
+    disc(g, h, x, y, 2); g.time += 30; h.gold = 10000;
+    const r0 = g.goldRateOf(h), ok = g.build(h, 'mine', ore), bad = g.canBuild(h, 'mine', ore);
+    const during = g.goldRateOf(h); steps(g, 5.5);
+    return { r0, ok, during, after: g.goldRateOf(h), rate: h.goldRate };
+  })()`);
+  assert(r.ok && r.during === r.r0, 'mine built or paid early');
+  assert(Math.abs(r.after - r.r0 - 10) < 1e-9, 'rate ' + r.r0 + ' -> ' + r.after);
+  return r.r0.toFixed(2) + ' -> ' + r.after.toFixed(2) + '/s';
+});
+
+check('buildings: City, Mine and Port change owner on capture; a building in progress is lost', () => {
+  const r = rb(`(function () {
+    const [g, t] = coast({ gapCity: 1 }), h = g.players[0], ore = g.ores[0];
+    disc(g, h, ore % g.w, Math.floor(ore / g.w), 2); g.time += 30;
+    const city = T(g, t % g.w, Math.floor(t / g.w) + 0);
+    const near = g.ores.length ? ore : -1;
+    g.build(h, 'port', t); g.build(h, 'mine', ore);
+    let c = null; for (const j of g.neighbors(t)) if (g.owner[j] === 0 && !g.buildingMap.has(j) && g.canBuild(h, 'city', j) === null) { c = j; break; }
+    g.build(h, 'city', c);
+    steps(g, 5.5);
+    const o = {};
+    g.setOwner(t, 1); g.setOwner(ore, 1); g.setOwner(c, 1);
+    o.owners = [g.buildingAt(t).owner, g.buildingAt(ore).owner, g.buildingAt(c).owner];
+    o.ship = !!g.buildingAt(t).ship;
+    const c2 = [...g.neighbors(c), ...g.neighbors(t)].find(j => g.owner[j] === 0 && !g.buildingMap.has(j) && g.canBuild(h, 'city', j) === null);
+    g.build(h, 'city', c2); const before = g.buildings.length; g.setOwner(c2, 1);
+    o.lost = g.buildingAt(c2) === null && g.buildings.length === before - 1;
+    return o;
+  })()`);
+  assert(r.owners.join() === '1,1,1', 'owners ' + r.owners);
+  assert(r.ship, 'port lost its ship');
+  assert(r.lost, 'building in progress survived capture');
+  return 'ok';
+});
+
+check('buildings: ores are the same for a seed, only on hills and mountains, and never touch game.rand', () => {
+  const r = rb(`(function () {
+    const a = mkb({}, 5), b = mkb({}, 5), c = mkb({}, 6), off = mkb({ buildings: false }, 5);
+    const bad = a.ores.filter(i => a.map.terrain[i] !== HILLS && a.map.terrain[i] !== MOUNTAINS).length;
+    let gap = Infinity;
+    for (const i of a.ores) for (const j of a.ores) if (i < j) gap = Math.min(gap, Math.hypot(i % a.w - j % a.w, Math.floor(i / a.w) - Math.floor(j / a.w)));
+    return { same: a.ores.join() === b.ores.join(), diff: a.ores.join() !== c.ores.join(), n: a.ores.length, bad, gap, rand: a.rand() === off.rand() };
+  })()`);
+  assert(r.n >= 1 && r.same, 'ores differ for the same seed (' + r.n + ')');
+  assert(r.bad === 0, r.bad + ' ores off hills/mountains');
+  assert(r.gap >= 12, 'ores only ' + r.gap + ' apart');
+  assert(r.diff, 'other seed gave the same ores');
+  assert(r.rand, 'ores moved game.rand');
+  return r.n + ' ores';
+});
+
+check('buildings: buildings false has no ores, no gold and no building', () => {
+  const r = rb(`(function () {
+    const g = mkb({ buildings: false }), h = g.players[0], [cx, cy] = block(g);
+    disc(g, h, cx, cy, 3); g.time += 30; steps(g, 10); h.gold = 9999;
+    return [g.ores.length, h.gold === 9999 || h.goldRate, g.build(h, 'city', T(g, cx, cy)), g.buildings.length, h.goldRate, g.capOf(h) === maxTroops(h.tiles)];
+  })()`);
+  assert(r[0] === 0 && r[2] === false && r[3] === 0 && r[4] === 0 && r[5], 'got ' + r.join());
+  const g0 = rb(`(function () { const g = mkb({ buildings: false }); disc(g, g.players[0], 60, 60, 3); steps(g, 10); return g.players[0].gold; })()`);
+  assert(g0 === 0, 'gold accrued with buildings off: ' + g0);
+  return 'ok';
+});
+
 const ok = results.filter(Boolean).length;
 console.log(ok + '/' + results.length + ' passed');
 process.exit(ok === results.length ? 0 : 1);

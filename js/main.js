@@ -442,7 +442,7 @@ window.addEventListener('resize', () => renderer.resize());
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 function updateHud() {
-  const me = game.human, cap = maxTroops(me.tiles);
+  const me = game.human, cap = game.capOf(me);
   el('troops').textContent = `${fmt(me.troops)} / ${fmt(cap)}`;
   el('fill').style.width = `${Math.min(100, me.troops / cap * 100)}%`;
   el('growth').textContent = `+${fmt(growthPerSec(me.troops, cap))}/s`;
@@ -476,7 +476,7 @@ function updateHud() {
 function updateTip() {
   const tip = el('tip'), o = mouse.tile >= 0 ? game.owner[mouse.tile] : NEUTRAL;
   if (mode !== 'game' || o === NEUTRAL || !game.players[o].alive) { tip.hidden = true; return; }
-  const q = game.players[o], cap = maxTroops(q.tiles);
+  const q = game.players[o], cap = game.capOf(q);
   const row = (k, v) => `<div class="r"><span>${k}</span><span>${v}</span></div>`;
   tip.innerHTML = `<b>${q.name}</b>` + (q.isBot ? ` <span style="color:var(--dim)">${LEVELS.find(l => l[0] === q.botType)[1]}</span>` : '') +
     row('Troops', `${fmt(q.troops)} / ${fmt(cap)}`) +
