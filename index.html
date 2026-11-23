@@ -60,7 +60,7 @@
     <div class="foot">
       <p id="summary"></p>
       <button id="play" class="primary">Play</button>
-      <button id="howBtn" class="ghost">How to play</button>
+      <div class="links"><button id="howBtn" class="ghost">How to play</button><button id="statsBtn" class="ghost">Stats</button></div>
     </div>
   </div>
 </div>
@@ -90,6 +90,15 @@
       <li><b>Arrows on the borders</b> show who is pushing whom: they flow from the attacker's land into the defender's. <b>Gold</b> arrows and numbers are your attacks, <b>red</b> are attacks on you, and rival attacks use the attacker's colour.</li>
     </ul>
     <button id="howBack" class="primary">Back</button>
+  </div>
+</div>
+
+<div id="statsScreen" class="screen" hidden>
+  <div class="card">
+    <h2>Stats</h2>
+    <div id="statsBody"></div>
+    <button id="statsReset" class="ghost">Reset stats</button>
+    <button id="statsBack" class="primary">Back</button>
   </div>
 </div>
 

@@ -124,6 +124,16 @@ button.ghost:hover { background: var(--btn); }
 #stats td:first-child { color: var(--dim); text-align: left; }
 #stats td:last-child { text-align: right; font-weight: 600; }
 
+.card .links { display: flex; gap: 4px; }
+.card .links button { flex: 1; }
+.stbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.stbl th { color: var(--dim); font-weight: 400; text-align: right; padding: 2px 6px; }
+.stbl td { padding: 2px 6px; text-align: right; }
+.stbl th:first-child, .stbl td:first-child { text-align: left; padding-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.stbl.top td:last-child { font-weight: 600; }
+.stscroll { max-height: 190px; overflow-y: auto; }
+#statsBody .none { color: var(--dim); text-align: center; margin: 14px 0; }
+
 [hidden] { display: none !important; }
 
 @media (max-width: 700px) {

@@ -17,6 +17,13 @@ const el = id => document.getElementById(id);
 // Opponents: mode 'mix' draws `count` bots by MIX, 'one' makes `count` bots of level `one`,
 // 'custom' uses the per-level counts.
 const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated' };
+// Lifetime stats live in the browser's localStorage under one key. Every access is guarded: when storage
+// is missing or throws (private window, some file:// setups) the game works the same, just without saving.
+const store = {
+  key: 'outgrow.v1',
+  get() { try { const o = JSON.parse(localStorage.getItem(this.key) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return null; } },
+  set(obj) { try { localStorage.setItem(this.key, JSON.stringify(obj)); return true; } catch (e) { return false; } },
+};
 let game, renderer, mode = 'menu', share = 0.4, speed = 1, paused = false, acc = 0, last = 0;
 let msgTimer = 0, ended = false, watching = false, howFrom = 'menu';
 let warned = new Set(); // attacks and boats on the human already announced
@@ -53,6 +60,7 @@ function load(lineup, human) {
   const map = id === 'generated' ? generateMap(MAP_W, MAP_H, seed) : loadWorldMap(id);
   if (typeof lineup === 'function') lineup = lineup(mulberry32(seed ^ 0x2545f491), bots);
   game = new Game(map, seed, lineup);
+  game.mapName = id === 'generated' ? 'Generated' : MAP_INFO.find(m => m.id === id).name;
   if (!human) game.human.alive = false;
   game.human.peak = 0;
   renderer = new Renderer(canvas, game);
@@ -79,7 +87,7 @@ function startMatch() {
 }
 
 function showScreen(id) {
-  for (const s of ['menu', 'picker', 'how', 'pause', 'overlay']) el(s).hidden = s !== id;
+  for (const s of ['menu', 'picker', 'how', 'statsScreen', 'pause', 'overlay']) el(s).hidden = s !== id;
 }
 
 function showMsg(text, seconds) {
@@ -325,6 +333,15 @@ el('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpe
 el('play').addEventListener('click', startMatch);
 el('howBtn').addEventListener('click', () => { howFrom = 'menu'; showScreen('how'); });
 el('pauseHow').addEventListener('click', () => { howFrom = 'pause'; showScreen('how'); });
+el('statsBtn').addEventListener('click', () => { renderStats(); showScreen('statsScreen'); });
+el('statsBack').addEventListener('click', () => showScreen('menu'));
+el('statsReset').addEventListener('click', () => {
+  if (!confirm('Clear all your stats?')) return;
+  const o = store.get() || {};
+  delete o.stats;
+  store.set(o);
+  renderStats();
+});
 el('howBack').addEventListener('click', () => showScreen(howFrom));
 el('pauseBtn').addEventListener('click', () => setPaused(true));
 el('pauseToggle').addEventListener('click', () => { if (!ended) paused = !paused; });
@@ -399,8 +416,51 @@ function humanRank() {
   return alive.length + (fallen.length - fallen.indexOf(me));
 }
 
+// Adds one finished match to the lifetime totals (aggregates only), once per match.
+function recordMatch(result) {
+  const o = store.get();
+  if (!o) return;
+  const st = o.stats = o.stats || {};
+  const tot = st.totals = st.totals || { games: 0, wins: 0, bestWinTime: null };
+  const won = result === 'win';
+  const level = LEVELS.map(l => l[0]).reverse().find(k => game.players.some(p => p.botType === k));
+  const bump = (group, key) => {
+    const g = (group[key] = group[key] || { games: 0, wins: 0 });
+    g.games++; if (won) g.wins++;
+  };
+  tot.games++;
+  if (won) {
+    tot.wins++;
+    const t = Math.round(Math.min(game.time, game.rules.matchTime));
+    if (tot.bestWinTime == null || t < tot.bestWinTime) tot.bestWinTime = t;
+  }
+  if (level) bump(st.levels = st.levels || {}, level);
+  bump(st.maps = st.maps || {}, game.mapName || 'Generated');
+  store.set(o);
+}
+
+function renderStats() {
+  const st = (store.get() || {}).stats, tot = st && st.totals;
+  if (!tot || !tot.games) {
+    el('statsBody').innerHTML = '<p class="none">No games yet.</p>';
+    el('statsReset').hidden = true;
+    return;
+  }
+  el('statsReset').hidden = false;
+  const pct = g => (g.games ? Math.round(g.wins / g.games * 100) : 0) + '%';
+  const rows = (list, head) => `<table class="stbl"><tr><th>${head}</th><th>Games</th><th>Wins</th><th>Win %</th></tr>` +
+    list.map(([name, g]) => `<tr><td>${esc(name)}</td><td>${g.games}</td><td>${g.wins}</td><td>${pct(g)}</td></tr>`).join('') + '</table>';
+  const lv = st.levels || {}, maps = Object.entries(st.maps || {}).sort((a, b) => b[1].games - a[1].games).slice(0, 10);
+  el('statsBody').innerHTML =
+    '<table class="stbl top">' + [['Games', tot.games], ['Wins', tot.wins], ['Win rate', pct(tot)],
+      ['Fastest win', tot.bestWinTime == null ? '—' : mmss(tot.bestWinTime)]].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>' +
+    '<h3>By strongest opponent</h3>' + rows(LEVELS.map(([k, name]) => [name, lv[k] || { games: 0, wins: 0 }]), 'Level') +
+    '<h3>By map</h3><div class="stscroll">' + rows(maps, 'Map') + '</div>';
+}
+
 function showEnd(result) {
   ended = true;
+  if (!game.recorded) { game.recorded = true; recordMatch(result); }
   const me = game.human, w = game.winner();
   el('result').textContent = result === 'win' ? 'Victory' : !me.alive ? 'Wiped out' : `${w.name} wins`;
   // Keep playing is offered while more than one player stands and the match has not already run on to the end.

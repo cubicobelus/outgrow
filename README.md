@@ -12,6 +12,8 @@ no dependencies.
 
 To run it offline, download the repo and open `index.html` in a browser.
 
+The game keeps your lifetime stats and whether you finished the tutorial in your browser's local storage. Nothing is sent anywhere, and **Reset stats** (on the Stats screen) clears it.
+
 ## How it works
 
 - **Troops** grow over time, but only up to your **cap**, which rises with the land you hold. Growth is fastest
