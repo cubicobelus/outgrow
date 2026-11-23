@@ -407,6 +407,46 @@ check('buildings: buildings false has no ores, no gold and no building', () => {
   return 'ok';
 });
 
+// Bots and buildings: a seeded Europe game, 300 s.
+let botStats = null;
+check('bot buildings: Medium, Hard and Expert each build a City on average in 300 s', () => {
+  const r = run(ctx, `(function () {
+    const lineup = [...Array(6).fill('easy'), ...Array(5).fill('medium'), ...Array(4).fill('hard'), ...Array(4).fill('expert')];
+    const g = new Game(loadWorldMap('europe'), 11, lineup); g.human.alive = false;
+    playStart(g); steps(g, 300);
+    const s = {};
+    for (const p of g.players) if (p.isBot) {
+      const c = s[p.botType] = s[p.botType] || { n: 0, cities: 0, built: 0 };
+      c.n++; c.built += Object.values(p.built).reduce((a, b) => a + b, 0);
+      c.cities += p.built.city || 0; // built, since a bot may be conquered before 300 s
+    }
+    return { s, bad: sane(g) };
+  })()`);
+  assert(!r.bad, r.bad);
+  botStats = r.s;
+  for (const t of ['medium', 'hard', 'expert']) assert(r.s[t].cities / r.s[t].n >= 1, t + ' cities per bot ' + (r.s[t].cities / r.s[t].n).toFixed(2));
+  return ['easy', 'medium', 'hard', 'expert'].map(t => t + ' ' + (r.s[t].cities / r.s[t].n).toFixed(1) + ' cities').join(', ');
+});
+check('bot buildings: an Expert builds a Mine within 30 s of owning an ore and affording it', () => {
+  const r = run(ctx, `(function () {
+    const g = new Game(loadWorldMap('europe'), 13, ['expert']); g.human.alive = false;
+    playStart(g); steps(g, 10);
+    const p = g.players.find(q => q.isBot), ore = g.ores.find(o => g.owner[o] !== p.id && g.owner[o] === NEUTRAL && !g.isWater(o));
+    g.setOwner(ore, p.id); g.takenAt[ore] = -1e9; p.gold = 5000;
+    steps(g, 30);
+    const b = g.buildingAt(ore);
+    return { mine: !!b && b.kind === 'mine' && b.owner === p.id };
+  })()`);
+  assert(r.mine, 'no Mine on the owned ore after 30 s');
+  return 'ok';
+});
+check('bot buildings: Easy builds fewer buildings than Expert over the same game', () => {
+  assert(botStats, 'first bot building check did not run');
+  const e = botStats.easy.built / botStats.easy.n, x = botStats.expert.built / botStats.expert.n;
+  assert(e < x, 'easy ' + e.toFixed(1) + ' vs expert ' + x.toFixed(1));
+  return 'easy ' + e.toFixed(1) + ' < expert ' + x.toFixed(1);
+});
+
 const ok = results.filter(Boolean).length;
 console.log(ok + '/' + results.length + ' passed');
 process.exit(ok === results.length ? 0 : 1);
