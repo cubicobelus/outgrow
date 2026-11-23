@@ -377,7 +377,7 @@ function patientThink(game, p, E) {
   // unless growth has stalled at the cap.
   if (openTouch && !full) return;
   // islandShare: boxed in with nothing to take by land, do not wait for `ready`: ship troops out now.
-  if (E.islandShare && !openTouch && x >= 0.15 && game.neutralLeft() + near.length > 0 && !choose(near, full).length && tryBoat(game, p, E.islandShare, near.length ? 0 : E.islandShare)) return;
+  if (E.islandShare && !openTouch && !near.length && x >= 0.15 && tryBoat(game, p, E.islandShare, game.neutralLeft() > 0 ? 0 : E.islandShare)) return;
   if (!openTouch && ready && game.neutralLeft() > 0 && tryBoat(game, p, E.openShare * L.share, 0)) return;
 
   let land = choose(near, full);
