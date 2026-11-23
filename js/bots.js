@@ -55,6 +55,9 @@
 const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25 };
 const HARD =   { think: 1, openTrigger: 0.52, openShare: 0.25, openGuard: 0.35, safety: 0.7, minGain: 10, snipe: 1, lean: 0.2, delay: [0, 3], chip: false, reach: 0, exact: false, noise: 0.5, crowd: 0.7, rival: 0, cleanup: 0.02, attackBias: 0, fronts: 3, grudge: 0.6, capAt: 0.88, reserve: 0.35, patience: 0, chipFrom: 0, minX: 0, horizon: 0, netMin: 0.5, luckTop: 0 };
 
+// Seconds between building checks per level.
+const BUILD_EVERY = { easy: 10, medium: 5, hard: 2, expert: 2 };
+
 const BOT_TYPES = {
   easy:   { label: 'Easy',   chaos: true, delay: [0, 5], think: [1.8, 4],   trigger: [0.35, 0.85], share: [0.15, 0.4], earlyShare: [0.45, 0.85], earlyTime: 60,
             war: [0.85, 1],    warShare: [0.15, 0.35], odds: 0, aggression: [0, 0.03], idle: 0.6, hit: 0.08, hitShare: [0.1, 0.5], pick: 'random', blunder: 0.3 },
@@ -160,7 +163,123 @@ function plan(game, p, q, share, near, tile, crowdK = 0) {
   return { send, gain, cost, wipes: gain >= q.tiles, safe: threat > 0 ? (p.troops - send) / threat : Infinity };
 }
 
+// ---- Gold and buildings ----------------------------------------------------------------------
+// Every build goes through game.canBuild / game.build. Tile searches only sample: a few dozen
+// random walks from a cached list of border tiles, never a scan of the whole map.
+// Smallest ring radius (up to maxR) around a tile holding land that is not ours; maxR + 1 if none.
+function clearance(game, p, tile, maxR, enemyOnly) {
+  const w = game.w, h = game.h, x = tile % w, y = (tile - x) / w;
+  const foreign = (xx, yy) => {
+    if (xx < 0 || yy < 0 || xx >= w || yy >= h) return false;
+    const o = game.owner[yy * w + xx];
+    return o !== p.id && (!enemyOnly || o !== NEUTRAL);
+  };
+  for (let r = 1; r <= maxR; r++) {
+    for (let d = -r; d <= r; d++) {
+      if (foreign(x + d, y - r) || foreign(x + d, y + r) || foreign(x - r, y + d) || foreign(x + r, y + d)) return r;
+    }
+  }
+  return maxR + 1;
+}
+
+// Border tiles, refreshed every 10 s; `face` maps a border tile to the neighbouring player it touches.
+function borderCache(game, p) {
+  const c = p._bc;
+  if (c && game.time - c.t < 10) return c;
+  const list = [], face = new Map();
+  for (const b of p.border) {
+    list.push(b);
+    for (const j of game.neighbors(b)) { const o = game.owner[j]; if (o !== NEUTRAL && o !== p.id) { face.set(b, o); break; } }
+  }
+  return (p._bc = { t: game.time, list, face });
+}
+
+// A tile up to `steps` own-land steps inward from the given tile (random walk).
+function walkIn(game, p, tile, steps) {
+  let t = tile;
+  for (let k = 0; k < steps; k++) {
+    const ns = game.neighbors(t).filter(j => game.owner[j] === p.id);
+    if (!ns.length) break;
+    t = ns[Math.floor(game.rand() * ns.length)];
+  }
+  return t;
+}
+
+function sampleTiles(game, p, n, lo, hi, from) {
+  const src = from || borderCache(game, p).list, out = [];
+  if (!src.length) return out;
+  for (let k = 0; k < n; k++) out.push(walkIn(game, p, src[Math.floor(game.rand() * src.length)], lo + Math.floor(game.rand() * (hi - lo + 1))));
+  return out;
+}
+
+function botBuild(game, p) {
+  const R = game.rules, level = p.botType;
+  p.nextBuild = game.time + (BUILD_EVERY[level] || 5) * (0.9 + game.rand() * 0.2);
+  if (!R.buildings || !p.alive || !p.spawned || p.tiles < 1 || game.phase === 'start') return;
+  const expert = level === 'expert', hard = level === 'hard', easy = level === 'easy';
+  // Remember when an enemy boat last headed for us.
+  if (hard || expert) for (const b of game.boats) if (b.target === p.id && b.owner !== p.id) p.boatAt = game.time;
+  let cities = 0, port = false, siege = false;
+  for (const b of game.buildings) if (b.owner === p.id) {
+    if (b.kind === 'city') cities++; else if (b.kind === 'port') port = true; else if (b.kind === 'siege') siege = true;
+  }
+  const reserve = cities < 3 ? game.price(p, 'city') : 0;
+  // Saving: below three cities only urgent builds (and Mines, which pay back) dip into the next City's price.
+  const afford = (kind, urgent) => p.gold >= game.price(p, kind) + (urgent || kind === 'mine' || kind === 'city' ? 0 : reserve);
+  const tryOn = (kind, tiles) => { for (const t of tiles) if (!game.canBuild(p, kind, t) && game.build(p, kind, t)) return true; return false; };
+
+  if (easy) {
+    if (game.rand() < 0.5) return;
+    const kinds = ['city', 'fort'].filter(k => p.gold >= game.price(p, k));
+    if (kinds.length) tryOn(kinds[Math.floor(game.rand() * kinds.length)], sampleTiles(game, p, 10, 0, 6));
+    return;
+  }
+
+  if (afford('mine')) {
+    const ores = game.ores.filter(o => game.owner[o] === p.id);
+    if (tryOn('mine', ores)) return;
+  }
+
+  const boats = game.time - (p.boatAt === undefined ? -1e9 : p.boatAt) < 60;
+  const near = hard || expert ? neighbourIds(game, p) : [];
+  let foe = null;
+  for (const q of near) if (!foe || q.troops > foe.troops) foe = q;
+  const bc = hard || expert ? borderCache(game, p) : null;
+  const facing = q => bc.list.filter(b => bc.face.get(b) === q.id);
+
+  if (expert) {
+    // Siege camp while attacking a player whose front is fortified or whose density is above ours.
+    const att = !siege && game.attacks.find(a => a.attacker === p.id);
+    if (att && afford('siege', true)) {
+      const q = game.players[att.target];
+      if (q && q.alive) {
+        const fr2 = R.fortRadius * R.fortRadius, fb = facing(q);
+        const fortified = game.buildings.some(f => f.kind === 'fort' && f.owner === q.id && fb.some(b => (f.x - b % game.w) ** 2 + (f.y - Math.floor(b / game.w)) ** 2 <= fr2));
+        if ((fortified || density(q) > density(p)) && tryOn('siege', sampleTiles(game, p, 12, 0, 2, fb))) return;
+      }
+    }
+    // Fort at the front of the biggest threat when its army is close to ours.
+    if (foe && foe.troops > 0.8 * p.troops && afford('fort', true) && tryOn('fort', sampleTiles(game, p, 12, 1, 3, facing(foe)))) return;
+    // Port when boats target us, or when we have no land neighbours and rely on boats.
+    if ((boats || !near.length) && !port && afford('port') && tryOn('port', sampleTiles(game, p, 20, 0, 1))) return;
+    // City deep inside: the sample furthest from any other land.
+    if (afford('city')) {
+      const c = sampleTiles(game, p, 16, 3, 12).map(t => [clearance(game, p, t, 10), t]).sort((a, b) => b[0] - a[0]);
+      tryOn('city', c.map(x => x[1]));
+    }
+    return;
+  }
+
+  if (hard) {
+    if (foe && foe.troops > p.troops && afford('fort', true) && tryOn('fort', sampleTiles(game, p, 12, 1, 3, facing(foe)))) return;
+    if (boats && !port && afford('port') && tryOn('port', sampleTiles(game, p, 20, 0, 1))) return;
+  }
+  // City on an interior tile: no enemy-owned land within 6.
+  if (afford('city')) tryOn('city', sampleTiles(game, p, 16, 2, 10).filter(t => clearance(game, p, t, 6, true) > 6));
+}
+
 function botThink(game, p) {
+  if (game.time >= (p.nextBuild || 0)) botBuild(game, p);
   if (game.time < p.nextThink) return;
   const T = BOT_TYPES[p.botType];
   if (T.patient) return patientThink(game, p, T.patient);
