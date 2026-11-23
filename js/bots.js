@@ -52,7 +52,10 @@
 //   reach:       look for players this many open tiles away (not touching yet) and thrust at ones worth hitting; 0 = only neighbours
 //   crowdK:      with several neighbours, this share of every army but the biggest also counts as a threat in the safety check (0 = only the biggest)
 //   luckTop:     battle luck: while one of our attacks has a lucky round (tiles at most 0.8 of their price), add this share of our troops to it (0 = never)
-const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25 };
+//   fortAt:      (buildings) build a Fort at the front when the strongest neighbour's army is above this share of ours
+//   buildSiege:  (buildings) build a Siege camp while attacking a fortified or denser player
+//   cityFirst:   (buildings) with fewer cities than this, a City comes before forts and siege camps (3: +7 wins per 160 games, sims 2026-11-23)
+const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25, fortAt: 0.8, buildSiege: true, cityFirst: 3 };
 const HARD =   { think: 1, openTrigger: 0.52, openShare: 0.25, openGuard: 0.35, safety: 0.7, minGain: 10, snipe: 1, lean: 0.2, delay: [0, 3], chip: false, reach: 0, exact: false, noise: 0.5, crowd: 0.7, rival: 0, cleanup: 0.02, attackBias: 0, fronts: 3, grudge: 0.6, capAt: 0.88, reserve: 0.35, patience: 0, chipFrom: 0, minX: 0, horizon: 0, netMin: 0.5, luckTop: 0 };
 
 // Seconds between building checks per level.
@@ -249,7 +252,13 @@ function botBuild(game, p) {
 
   if (expert) {
     // Siege camp while attacking a player whose front is fortified or whose density is above ours.
-    const att = !siege && game.attacks.find(a => a.attacker === p.id);
+    const X = EXPERT;
+    // cityFirst: with fewer than X.cityFirst cities, a City comes before forts and siege camps.
+    if (cities < X.cityFirst && afford('city')) {
+      const c = sampleTiles(game, p, 16, 3, 12).map(t => [clearance(game, p, t, 10), t]).sort((a, b) => b[0] - a[0]);
+      if (tryOn('city', c.map(x => x[1]))) return;
+    }
+    const att = X.buildSiege && !siege && game.attacks.find(a => a.attacker === p.id);
     if (att && afford('siege', true)) {
       const q = game.players[att.target];
       if (q && q.alive) {
@@ -259,7 +268,7 @@ function botBuild(game, p) {
       }
     }
     // Fort at the front of the biggest threat when its army is close to ours.
-    if (foe && foe.troops > 0.8 * p.troops && afford('fort', true) && tryOn('fort', sampleTiles(game, p, 12, 1, 3, facing(foe)))) return;
+    if (foe && foe.troops > X.fortAt * p.troops && afford('fort', true) && tryOn('fort', sampleTiles(game, p, 12, 1, 3, facing(foe)))) return;
     // Port when boats target us, or when we have no land neighbours and rely on boats.
     if ((boats || !near.length) && !port && afford('port') && tryOn('port', sampleTiles(game, p, 20, 0, 1))) return;
     // City deep inside: the sample furthest from any other land.
