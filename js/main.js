@@ -531,10 +531,11 @@ function buildingNear(tile) {
   if (tile < 0 || !game.rules.buildings) return null;
   const hit = game.buildingAt(tile);
   if (hit) return hit;
-  // At low zoom a tile is tiny: accept a building within about one tile of the cursor.
-  if (renderer.view.scale / renderer.dpr >= 14) return null;
+  // A marker can be bigger than its tile: accept the cursor anywhere over the drawn marker.
+  const r = 0.62 * renderer.iconSize() / renderer.view.scale;
+  if (r <= 0.5) return null;
   const x = tile % game.w, y = (tile - x) / game.w;
-  let best = null, bd = 3;
+  let best = null, bd = r * r;
   for (const b of game.buildings) { const d = (b.x - x) ** 2 + (b.y - y) ** 2; if (d < bd) { bd = d; best = b; } }
   return best;
 }
@@ -546,7 +547,7 @@ function buildingTip(b) {
     city: `+${pct(R.cityCap)}% troop cap, +${R.cityGold} gold/s`,
     fort: `Attackers pay up to +${pct(R.fortBoost)}% nearby; lost if taken`,
     mine: `+${R.mineGold} gold/s`,
-    port: `+${R.portGold + R.portTrade * game.tradePartners(b)} gold/s (${game.tradePartners(b)} trade partners on this sea); its ship wears down enemy boats`,
+    port: (n => `+${R.portGold + R.portTrade * n} gold/s (${n ? `trade with ${n} other port${n > 1 ? 's' : ''}` : 'more with other ports on this sea'}); its ship wears down enemy boats`)(game.tradePartners(b)),
     siege: `Enemy land nearby defends like fresh ground; ${Math.ceil(Math.max(0, (b.done ? b.until : b.doneAt + R.siegeTime) - game.time))}s left`,
   }[b.kind];
   return `<b>${BUILD_NAMES[b.kind]}</b> <span style="color:var(--dim)">${esc(q.name)}</span><div>${left}${effect}</div>`;

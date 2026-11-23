@@ -179,6 +179,12 @@ class Renderer {
   }
 
   // Everything the buildings add to the map: ore gems, siege rings, icons with build rings, port ships, splashes.
+  // Building marker size in canvas pixels: readable at every zoom, never bigger than ~30 px.
+  iconSize() {
+    const small = this.canvas.clientWidth < 700 ? 11 : 16; // phones: a small map, so smaller markers
+    return Math.max(small * this.dpr, Math.min(30 * this.dpr, this.view.scale * 1.2));
+  }
+
   drawBuildings() {
     const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr;
     if (!g.rules.buildings) return;
@@ -197,25 +203,22 @@ class Renderer {
       if (b.kind !== 'siege' || !b.done || b.until <= g.time) continue;
       const x = sx(b.tile), y = sy(b.tile), r = g.rules.siegeRadius * v.scale, c = g.players[b.owner].color;
       if (!on(x, y, r)) continue;
-      ctx.fillStyle = `rgba(${c}, ${0.05 + 0.05 * pulse})`;
-      ctx.strokeStyle = `rgba(${c}, ${0.5 + 0.4 * pulse})`;
-      ctx.lineWidth = 2.5 * k;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // A dark ring under a dashed light one reads on every colour; the dashes creep round slowly.
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.05 + 0.04 * pulse})`; ctx.fill();
+      ctx.strokeStyle = 'rgba(10, 14, 22, 0.55)'; ctx.lineWidth = 4 * k; ctx.stroke();
+      ctx.setLineDash([7 * k, 5 * k]); ctx.lineDashOffset = -performance.now() / 60;
+      ctx.strokeStyle = `rgba(255, 245, 220, ${0.6 + 0.35 * pulse})`; ctx.lineWidth = 2 * k; ctx.stroke();
+      ctx.setLineDash([]); ctx.lineDashOffset = 0;
     }
-    const size = Math.max(10 * k, Math.min(28 * k, v.scale * 0.9));
+    const size = this.iconSize();
     for (const b of g.buildings) {
       const x = sx(b.tile), y = sy(b.tile);
       if (!on(x, y, 40)) continue;
       const c = g.players[b.owner].color;
-      drawBuildingIcon(ctx, b.kind, x, y, size, c, b.done ? 1 : 0.5);
-      if (!b.done) { // ring filling as it builds
-        const f = Math.max(0, Math.min(1, 1 - (b.doneAt - g.time) / g.rules.buildTime));
-        ctx.lineWidth = Math.max(2 * k, size * 0.1);
-        ctx.strokeStyle = 'rgba(10, 14, 22, 0.7)';
-        ctx.beginPath(); ctx.arc(x, y, size * 0.72, 0, Math.PI * 2); ctx.stroke();
-        ctx.strokeStyle = '#ffd54a';
-        ctx.beginPath(); ctx.arc(x, y, size * 0.72, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
-      }
+      // While it goes up: dimmer, and the rim fills clockwise.
+      const f = b.done ? undefined : Math.max(0, Math.min(1, 1 - (b.doneAt - g.time) / g.rules.buildTime));
+      drawBuildingIcon(ctx, b.kind, x, y, size, c, b.done ? 1 : 0.75, false, f);
     }
     // Port ships face the way they last moved.
     this.shipDir = this.shipDir || new WeakMap();
@@ -489,28 +492,44 @@ for (const kind of BUILD_KINDS) {
   ICON_PATHS[kind] = { d: new Path2D(BUILD_ICONS[kind].d), detail: BUILD_ICONS[kind].detail ? new Path2D(BUILD_ICONS[kind].detail) : null };
 }
 
-// An icon centred at (x, y), `size` canvas pixels across, in rgb `color`, with a dark outline.
-// plain: no light disc behind it (the small ore gems).
-function drawBuildingIcon(ctx, kind, x, y, size, color, alpha, plain) {
-  const ic = BUILD_ICONS[kind], pa = ICON_PATHS[kind];
+// A marker centred at (x, y), `size` canvas pixels across: a dark rounded plate with a rim in the owner's
+// colour and a light glyph, readable on every terrain and owner colour. progress (0..1, optional): the rim
+// fills clockwise while the building goes up. plain: just the glyph in `color` (the small ore gems).
+function drawBuildingIcon(ctx, kind, x, y, size, color, alpha, plain, progress) {
+  const ic = BUILD_ICONS[kind], pa = ICON_PATHS[kind], col = `rgb(${color.map(Math.round)})`;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
-  if (!plain) { // a light disc keeps the icon readable on every terrain colour
-    ctx.fillStyle = 'rgba(245, 246, 240, 0.8)';
-    ctx.beginPath(); ctx.arc(0, 0, size * 0.62, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(10, 14, 22, 0.55)'; ctx.lineWidth = Math.max(1, size * 0.05); ctx.stroke();
+  if (!plain) {
+    const r = size * 0.62, rim = Math.max(1.5, size * 0.09);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)'; ctx.shadowBlur = size * 0.25; ctx.shadowOffsetY = size * 0.06;
+    ctx.fillStyle = 'rgba(16, 22, 31, 0.9)';
+    ctx.beginPath(); ctx.roundRect(-r, -r, 2 * r, 2 * r, r * 0.38); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = rim;
+    if (progress === undefined) { ctx.strokeStyle = col; ctx.stroke(); }
+    else {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)'; ctx.stroke();
+      // The rim path starts at the top-left corner's end; trace it from the top middle with a dash.
+      const side = 2 * r, per = 4 * side - (8 - 2 * Math.PI) * r * 0.38;
+      ctx.beginPath(); ctx.moveTo(0, -r);
+      ctx.roundRect(-r, -r, 2 * r, 2 * r, r * 0.38);
+      ctx.setLineDash([per * progress, per]); ctx.lineDashOffset = -r + r * 0.38;
+      ctx.strokeStyle = col; ctx.stroke(); ctx.setLineDash([]);
+    }
   }
-  ctx.scale(size / 24, size / 24);
+  const gs = plain ? size : size * 0.84;
+  ctx.scale(gs / 24, gs / 24);
   ctx.translate(-12, -12);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const fill = `rgb(${color.map(Math.round)})`;
+  const fill = plain ? col : '#f3f1ea';
   if (ic.fill) {
-    ctx.fillStyle = fill; ctx.strokeStyle = '#10161f'; ctx.lineWidth = 2;
-    ctx.fill(pa.d); ctx.stroke(pa.d);
-    if (pa.detail) { ctx.strokeStyle = 'rgba(16, 22, 31, 0.7)'; ctx.lineWidth = 1.2; ctx.stroke(pa.detail); }
+    ctx.fillStyle = fill;
+    if (plain) { ctx.strokeStyle = '#10161f'; ctx.lineWidth = 2; ctx.stroke(pa.d); }
+    ctx.fill(pa.d);
+    if (pa.detail) { ctx.strokeStyle = 'rgba(16, 22, 31, 0.55)'; ctx.lineWidth = 1.2; ctx.stroke(pa.detail); }
   } else {
-    ctx.strokeStyle = '#10161f'; ctx.lineWidth = 5; ctx.stroke(pa.d);
+    if (plain) { ctx.strokeStyle = '#10161f'; ctx.lineWidth = 5; ctx.stroke(pa.d); }
     ctx.strokeStyle = fill; ctx.lineWidth = 2.6; ctx.stroke(pa.d);
   }
   ctx.restore();
