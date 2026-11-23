@@ -168,6 +168,18 @@ class Game {
           if (t === PLAINS && dx * dx + dy * dy <= 64) plains++;
         }
         score = near + plains * 0.3 + room * 0.1;
+        // Expert only (startWalls, 0 = off): natural walls (water or map edge on a ring 6 tiles out) are good, nearby rival starts bad.
+        const sw = p.botType === 'expert' ? BOT_TYPES.expert.patient.startWalls : 0;
+        if (sw) {
+          let wall = 0;
+          for (let k = 0; k < 16; k++) {
+            const xx = Math.round(x + 6 * Math.cos(k * Math.PI / 8)), yy = Math.round(y + 6 * Math.sin(k * Math.PI / 8));
+            if (xx < 0 || yy < 0 || xx >= this.w || yy >= this.h || !this.isLand(yy * this.w + xx)) wall++;
+          }
+          let rivals = 0;
+          for (const q of this.players) if (q !== p && q.spawned && Math.hypot(q.spawnX - x, q.spawnY - y) <= 25) rivals++;
+          score += sw * (wall / 16) - sw * 0.15 * rivals;
+        }
       }
       if (score > bestScore) { best = [x, y]; bestScore = score; }
     }

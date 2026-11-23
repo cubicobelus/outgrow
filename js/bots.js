@@ -52,7 +52,12 @@
 //   reach:       look for players this many open tiles away (not touching yet) and thrust at ones worth hitting; 0 = only neighbours
 //   crowdK:      with several neighbours, this share of every army but the biggest also counts as a threat in the safety check (0 = only the biggest)
 //   luckTop:     battle luck: while one of our attacks has a lucky round (tiles at most 0.8 of their price), add this share of our troops to it (0 = never)
-const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25 };
+//   startWalls:  (Expert, 0 = off) start choice: adds this times the share of water/map edge on a ring 6 tiles out, and subtracts this times 0.15 per rival start within 25 tiles (see Game.findStart)
+//   frontier:    (0 = off) open-land sends are aimed as a thrust at land beside the nearest rival (within 6 open tiles, not touching yet) so we reach it first; this much extra open-land send share (x(1 + frontier)) and openTrigger lowered by frontier x 0.1 while doing so
+//   rebuildAt:   (0 = off) once open land is under this share of all land, only send at open land if our troops per tile are at least 1.1 times the densest land neighbour's, else hold and grow
+//   evenAvoid:   (0 = off) skip attacking a player whose army is within this ratio of ours (min/max) when we have two or more other player neighbours, unless it wipes them out or they are thin (density under 0.6 of ours); running attacks are not topped up
+//   islandShare: (0 = off) with no open land touching and no land target worth hitting, send boats (open land first, else the weakest rival) with this share of troops, without waiting for openTrigger
+const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25, startWalls: 0, frontier: 0, rebuildAt: 0, evenAvoid: 0, islandShare: 0 };
 const HARD =   { think: 1, openTrigger: 0.52, openShare: 0.25, openGuard: 0.35, safety: 0.7, minGain: 10, snipe: 1, lean: 0.2, delay: [0, 3], chip: false, reach: 0, exact: false, noise: 0.5, crowd: 0.7, rival: 0, cleanup: 0.02, attackBias: 0, fronts: 3, grudge: 0.6, capAt: 0.88, reserve: 0.35, patience: 0, chipFrom: 0, minX: 0, horizon: 0, netMin: 0.5, luckTop: 0 };
 
 const BOT_TYPES = {
@@ -235,6 +240,12 @@ function patientThink(game, p, E) {
   const busy = target => game.attacks.some(a => a.attacker === p.id && a.target === target);
   const near = neighbourIds(game, p);
   const openCost = game.rules.tileCost * AVG_TERRAIN;
+  // evenAvoid: an even match against a neighbour is not worth it while other neighbours are watching.
+  const evenSkip = q => {
+    if (!E.evenAvoid || near.length < 3 || !near.includes(q)) return false;
+    const lo = Math.min(p.troops, q.troops), hi = Math.max(p.troops, q.troops);
+    return hi > 0 && lo / hi >= E.evenAvoid && !(density(q) < 0.6 * density(p));
+  };
   // Troops we keep so that neighbours do not find us cheap.
   // A tiny enemy with a big army has a huge density but cannot take much, so the guard never
   // exceeds one and a half times the strongest neighbouring army.
@@ -262,6 +273,7 @@ function patientThink(game, p, E) {
     for (const a of [...game.attacks]) {
       // Once per lucky round, which lasts until a.luckUntil.
       if (a.attacker !== p.id || a.target === NEUTRAL || a.aim || !(a.luck <= 0.8) || a.fedUntil === a.luckUntil) continue;
+      if (evenSkip(game.players[a.target])) continue;
       const add = Math.min(p.troops * E.luckTop, p.troops - guard);
       a.fedUntil = a.luckUntil;
       if (add > game.rules.tileCost * 5) game.launchAttack(p, a.target, add);
@@ -283,6 +295,7 @@ function patientThink(game, p, E) {
       for (const share of E.chip || relaxed ? [0.08, 0.15, 0.3, 0.5, 0.7] : [0.3, 0.5, 0.7]) {
         const pl = plan(game, p, q, share, near.includes(q) ? near : [...near, q], tile, E.crowdK);
         const small = q.tiles <= E.cleanup * game.landTiles;
+        if (!pl.wipes && evenSkip(q)) continue;
         if (!relaxed && !pl.wipes && !small && (x < E.minX || (share < 0.3 && x < E.chipFrom))) continue;
         if (!relaxed && !pl.wipes && !small && lostGrowth(pl.send) / (tile || estCost(game, p, q)) > pl.gain * E.netMin) continue;
         if (pl.safe < E.safety * L.safety * (relaxed ? 0.6 : 1 + E.patience * deficit) || (pl.gain < E.minGain && !pl.wipes && !relaxed && q.tiles > E.cleanup * game.landTiles)) continue;
@@ -338,14 +351,33 @@ function patientThink(game, p, E) {
     }
     // The guard can swallow every troop when a neighbour has a bigger army; a small send still
     // clears the last open pockets, so the bot does not sit forever beside a few open tiles.
-    const send = spare(Math.min(p.troops * E.openShare * L.share, Math.max(p.troops - guard, openCost * 30)));
-    if (!busy(NEUTRAL) && ready && send > openCost * 5 && game.launchAttack(p, NEUTRAL, send)) return;
+    // rebuildAt: late on, with little open land left, a thin army holds and grows rather than race a denser neighbour.
+    const hold = E.rebuildAt && near.length && game.neutralLeft() / game.landTiles < E.rebuildAt && density(p) < 1.1 * Math.max(...near.map(density));
+    // frontier: a rival a few open tiles away gets the land between first: aim the send there, bigger and earlier.
+    let race = null;
+    if (E.frontier && !hold) {
+      if (game.time >= (p.nextRace || 0)) {
+        p.nextRace = game.time + 1;
+        p.race = null;
+        let bd = Infinity;
+        for (const g of game.gapTo(p, 6).values()) if (game.players[g.id].alive && !near.some(q => q.id === g.id) && g.depth < bd) { bd = g.depth; p.race = g; }
+      }
+      race = p.race;
+    }
+    const rush = race ? 1 + E.frontier : 1, ready2 = race ? p.troops >= (E.openTrigger - E.frontier * 0.1) * L.trigger * cap : ready;
+    const send = spare(Math.min(p.troops * E.openShare * L.share * rush, Math.max(p.troops - guard, openCost * 30)));
+    if (!hold && !busy(NEUTRAL) && ready2 && send > openCost * 5) {
+      const aim = race ? { x: race.tile % game.w, y: Math.floor(race.tile / game.w), target: race.id } : undefined;
+      if (game.launchAttack(p, NEUTRAL, send, aim)) return;
+    }
   }
   if (game.frontCount(p.id) >= E.fronts) return;
   const full = p.troops >= E.capAt * cap;
   // With land around, only expansion and the strategic strikes above are worth the troops,
   // unless growth has stalled at the cap.
   if (openTouch && !full) return;
+  // islandShare: boxed in with nothing to take by land, do not wait for `ready`: ship troops out now.
+  if (E.islandShare && !openTouch && x >= 0.15 && game.neutralLeft() + near.length > 0 && !choose(near, full).length && tryBoat(game, p, E.islandShare, near.length ? 0 : E.islandShare)) return;
   if (!openTouch && ready && game.neutralLeft() > 0 && tryBoat(game, p, E.openShare * L.share, 0)) return;
 
   let land = choose(near, full);
