@@ -77,19 +77,40 @@
 </div>
 
 <div id="how" class="screen" hidden>
-  <div class="card">
+  <div class="card howcard">
     <h2>How to play</h2>
-    <ul>
-      <li><b>Start:</b> in the first few seconds, click open land to place your start. Click again to move it. Starts cannot sit right next to each other.</li>
-      <li><b>Troops</b> grow on their own up to your <b>cap</b>, and more land means a higher cap. Growth is fastest when you are well below your cap (around 40% of it) and stops when you are full.</li>
-      <li><b>Attack:</b> click open land or a neighbour to send the chosen share of your troops (keys <b>1</b> to <b>5</b>). The attack spreads along your border until its troops run out, and its troops show on the map. You can run up to <b>4 attacks (fronts)</b> at once, and so can the bots. Click land across the water to send a boat.</li>
-      <li>Plains and desert are cheapest and fastest; forest and tundra, then hills, then mountains cost more, slow attacks down and help defenders. Open land next to a rival costs extra. Taking someone's land costs more the more troops they hold, so attacking first usually loses troops. Expand fast, do not send too much early, and strike when you clearly outnumber a neighbour.</li>
-      <li><b>Fresh ground is weak</b>: land just taken shows pale and defends with only part of its owner's strength, filling in over 20 seconds, so a counterattack right after a push is cheap.</li>
-      <li><b>Battle luck</b>: every 2 seconds a fight between players rolls luck that makes its tiles cheaper or dearer; the roll is the same for every fight and can go either way, for the attacker or the defender, big or small.</li>
-      <li><b>Win</b> by holding 80% of the land, outlasting everyone, or holding the most land when time runs out.</li>
-      <li><b>Scroll</b> or pinch to zoom (or <b>+</b> and <b>&minus;</b>, <b>0</b> shows the whole map), drag or use the arrow keys to move the map. Panels never block the map: drag it clear or click straight through them. <b>Space</b> pauses, <b>Esc</b> opens the menu.</li>
-      <li><b>Arrows on the borders</b> show who is pushing whom: they flow from the attacker's land into the defender's. <b>Gold</b> arrows and numbers are your attacks, <b>red</b> are attacks on you, and rival attacks use the attacker's colour.</li>
-    </ul>
+    <div class="how">
+      <section><h3>Goal</h3><p>Hold the most land when the 15 minutes run out, reach 80% of the land, or be the last one standing.</p></section>
+      <section><h3>Start</h3><p>In the first seconds, click open land to place your start. Click again to move it.</p></section>
+      <section><h3>Troops</h3><p>Troops grow on their own up to a <b>cap</b> set by your land. Growth is fastest around <b>40%</b> of the cap and stops when you are full.</p></section>
+      <section><h3>Attack</h3><p>Click open land or a neighbour to send the chosen share of your troops. Click across water to send a boat. Up to <b>4 fronts</b> at once. Attacking a player costs more the more troops they hold, so strike when you clearly outnumber them.</p></section>
+      <section><h3>Terrain</h3>
+        <div class="chips">
+          <span><i style="background:rgb(150,178,104)"></i>Plains &times;1</span>
+          <span><i style="background:rgb(214,192,134)"></i>Desert &times;1</span>
+          <span><i style="background:rgb(92,132,78)"></i>Forest &times;1.5</span>
+          <span><i style="background:rgb(184,196,190)"></i>Tundra &times;1.5</span>
+          <span><i style="background:rgb(146,120,86)"></i>Hills &times;2</span>
+          <span><i style="background:rgb(140,136,132)"></i>Mountains &times;3</span>
+        </div>
+        <p class="dim">Cost per tile. Dearer land is also slower to cross and helps defenders. Open land beside a rival costs extra.</p></section>
+      <section><h3>Fights</h3><p><b>Fresh ground</b>: land just taken shows pale and defends weakly for 20 seconds. <b>Battle luck</b>: every 2 seconds each fight rolls luck that can swing either way.</p></section>
+      <section><h3>Fronts on the map</h3>
+        <div class="chips">
+          <span><i style="background:rgb(255,213,74)"></i>Your attacks</span>
+          <span><i style="background:rgb(255,70,50)"></i>Attacks on you</span>
+          <span><i class="multi"></i>Others, in the attacker's colour</span>
+        </div></section>
+      <section><h3>Controls</h3>
+        <div class="keys">
+          <span><kbd>1</kbd>&ndash;<kbd>5</kbd></span><span>Send share</span>
+          <span>Scroll, pinch, <kbd>+</kbd> <kbd>&minus;</kbd></span><span>Zoom (<kbd>0</kbd> whole map)</span>
+          <span>Drag, arrow keys</span><span>Move the map</span>
+          <span><kbd>Space</kbd></span><span>Pause</span>
+          <span><kbd>Esc</kbd></span><span>Menu</span>
+        </div>
+        <p class="dim">Panels never block the map: click straight through them.</p></section>
+    </div>
     <button id="howBack" class="primary">Back</button>
   </div>
 </div>
