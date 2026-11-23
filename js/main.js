@@ -146,7 +146,19 @@ function tutorialTick(dt) {
   let done = false;
   if (T.step === 0) {
     done = me.spawned;
-    if (done) { game.phase = 'play'; game.time = 0; T.size = me.tiles; } // no countdown: straight to play
+    if (done) {
+      game.phase = 'play'; game.time = 0; T.size = me.tiles; // no countdown: straight to play
+      // Move the rival to about 10 tiles from the player's start, leaning toward the middle, so
+      // step 4 does not wait on a long walk across the island.
+      let best = null, bestD = Infinity;
+      for (let y = 0; y < game.h; y++) for (let x = 0; x < game.w; x++) {
+        const d = Math.hypot(x - me.spawnX, y - me.spawnY);
+        if (d < 9 || d > 12 || !game.canSpawn(rival, x, y, 6)) continue;
+        const score = Math.abs(d - 10) * 4 + Math.hypot(x - game.w / 2, y - game.h / 2) * 0.2;
+        if (score < bestD) { bestD = score; best = [x, y]; }
+      }
+      if (best && game.spawn(rival, best[0], best[1], 6)) { rival.troops = 8; T.rivalTiles = rival.tiles; }
+    }
   } else if (T.step === 1) done = me.tiles >= T.size * 3;
   else if (T.step === 2) done = T.t >= 5;
   else if (T.step === 3) done = game.attacks.some(a => a.attacker === me.id && a.target === rival.id) || rival.tiles < T.rivalTiles;
