@@ -546,7 +546,7 @@ function buildingTip(b) {
     city: `+${pct(R.cityCap)}% troop cap, +${R.cityGold} gold/s`,
     fort: `Attackers pay up to +${pct(R.fortBoost)}% nearby; lost if taken`,
     mine: `+${R.mineGold} gold/s`,
-    port: 'Its ship wears down enemy boats nearby',
+    port: `+${R.portGold + R.portTrade * game.tradePartners(b)} gold/s (${game.tradePartners(b)} trade partners on this sea); its ship wears down enemy boats`,
     siege: `Enemy land nearby defends like fresh ground; ${Math.ceil(Math.max(0, (b.done ? b.until : b.doneAt + R.siegeTime) - game.time))}s left`,
   }[b.kind];
   return `<b>${BUILD_NAMES[b.kind]}</b> <span style="color:var(--dim)">${esc(q.name)}</span><div>${left}${effect}</div>`;

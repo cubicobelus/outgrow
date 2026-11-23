@@ -354,6 +354,29 @@ check('buildings: a Mine adds 10 gold/s and only goes on ore', () => {
   return r.r0.toFixed(2) + ' -> ' + r.after.toFixed(2) + '/s';
 });
 
+check('buildings: a Port adds 4 gold/s plus 1 per other port on its sea', () => {
+  const r = rb(`(function () {
+    const [g, t] = coast(), h = g.players[0];
+    const r0 = g.goldRateOf(h);
+    if (!g.build(h, 'port', t)) return { err: g.canBuild(h, 'port', t) };
+    steps(g, 5.2);
+    const one = g.goldRateOf(h);
+    // A second port of another player on the same sea: a trade partner for ours.
+    const sea = g.seaOf(g.portHome(t));
+    let u = -1;
+    for (let i = 0; i < g.owner.length; i++) if (g.owner[i] === NEUTRAL && g.isLand(i) && g.portHome(i) >= 0 && g.seaOf(g.portHome(i)) === sea && Math.hypot(i % g.w - t % g.w, Math.floor(i / g.w) - Math.floor(t / g.w)) > 12) { u = i; break; }
+    if (u < 0) return { err: 'no second coast tile' };
+    const b = g.players[1]; disc(g, b, u % g.w, Math.floor(u / g.w), 2); g.time += 30; b.gold = 100000;
+    if (!g.build(b, 'port', u)) return { err: 'second port: ' + g.canBuild(b, 'port', u) };
+    steps(g, 5.2);
+    return { r0, one, two: g.goldRateOf(h) };
+  })()`);
+  assert(!r.err, r.err);
+  assert(Math.abs(r.one - r.r0 - 4) < 0.05, 'one port: ' + r.r0 + ' -> ' + r.one);
+  assert(Math.abs(r.two - r.one - 1) < 0.05, 'trade: ' + r.one + ' -> ' + r.two);
+  return r.r0.toFixed(1) + ' -> ' + r.one.toFixed(1) + ' -> ' + r.two.toFixed(1) + '/s';
+});
+
 check('buildings: City, Mine and Port change owner on capture; a building in progress is lost', () => {
   const r = rb(`(function () {
     const [g, t] = coast({ gapCity: 1 }), h = g.players[0], ore = g.ores[0];

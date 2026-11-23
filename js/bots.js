@@ -215,6 +215,8 @@ function sampleTiles(game, p, n, lo, hi, from) {
   return out;
 }
 
+const PORT_COAST = 0.3; // Hard and Expert want a port once this share of their border is coast
+
 function botBuild(game, p) {
   const R = game.rules, level = p.botType;
   p.nextBuild = game.time + (BUILD_EVERY[level] || 5) * (0.9 + game.rand() * 0.2);
@@ -222,9 +224,9 @@ function botBuild(game, p) {
   const expert = level === 'expert', hard = level === 'hard', easy = level === 'easy';
   // Remember when an enemy boat last headed for us.
   if (hard || expert) for (const b of game.boats) if (b.target === p.id && b.owner !== p.id) p.boatAt = game.time;
-  let cities = 0, port = false, siege = false;
+  let cities = 0, ports = 0, siege = false;
   for (const b of game.buildings) if (b.owner === p.id) {
-    if (b.kind === 'city') cities++; else if (b.kind === 'port') port = true; else if (b.kind === 'siege') siege = true;
+    if (b.kind === 'city') cities++; else if (b.kind === 'port') ports++; else if (b.kind === 'siege') siege = true;
   }
   const reserve = cities < 3 ? game.price(p, 'city') : 0;
   // Saving: below three cities only urgent builds (and Mines, which pay back) dip into the next City's price.
@@ -244,11 +246,20 @@ function botBuild(game, p) {
   }
 
   const boats = game.time - (p.boatAt === undefined ? -1e9 : p.boatAt) < 60;
-  const near = hard || expert ? neighbourIds(game, p) : [];
+  const near = easy ? [] : neighbourIds(game, p);
   let foe = null;
   for (const q of near) if (!foe || q.troops > foe.troops) foe = q;
   const bc = hard || expert ? borderCache(game, p) : null;
   const facing = q => bc.list.filter(b => bc.face.get(b) === q.id);
+  // Ports wanted: two on an island, one when a good part of the border is coast or boats come at us.
+  const portsWanted = () => {
+    const list = borderCache(game, p).list;
+    let coast = 0;
+    for (let k = 0; k < list.length; k += 4) if (game.portHome(list[k]) >= 0) coast++;
+    const share = coast / Math.max(1, Math.ceil(list.length / 4));
+    return !near.length && share > 0 ? 2 : share > PORT_COAST || boats ? 1 : 0;
+  };
+  const coastTiles = () => sampleTiles(game, p, 24, 0, 0).filter(t => game.portHome(t) >= 0);
 
   if (expert) {
     // Siege camp while attacking a player whose front is fortified or whose density is above ours.
@@ -270,7 +281,7 @@ function botBuild(game, p) {
     // Fort at the front of the biggest threat when its army is close to ours.
     if (foe && foe.troops > X.fortAt * p.troops && afford('fort', true) && tryOn('fort', sampleTiles(game, p, 12, 1, 3, facing(foe)))) return;
     // Port when boats target us, or when we have no land neighbours and rely on boats.
-    if ((boats || !near.length) && !port && afford('port') && tryOn('port', sampleTiles(game, p, 20, 0, 1))) return;
+    if (ports < portsWanted() && afford('port') && tryOn('port', coastTiles())) return;
     // City deep inside: the sample furthest from any other land.
     if (afford('city')) {
       const c = sampleTiles(game, p, 16, 3, 12).map(t => [clearance(game, p, t, 10), t]).sort((a, b) => b[0] - a[0]);
@@ -281,8 +292,9 @@ function botBuild(game, p) {
 
   if (hard) {
     if (foe && foe.troops > p.troops && afford('fort', true) && tryOn('fort', sampleTiles(game, p, 12, 1, 3, facing(foe)))) return;
-    if (boats && !port && afford('port') && tryOn('port', sampleTiles(game, p, 20, 0, 1))) return;
+    if (ports < portsWanted() && afford('port') && tryOn('port', coastTiles())) return;
   }
+  if (level === 'medium' && !near.length && ports < 1 && cities >= 1 && afford('port') && tryOn('port', coastTiles())) return;
   // City on an interior tile: no enemy-owned land within 6.
   if (afford('city')) tryOn('city', sampleTiles(game, p, 16, 2, 10).filter(t => clearance(game, p, t, 6, true) > 6));
 }

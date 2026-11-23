@@ -36,6 +36,9 @@ const ECON = {
   goldExp: 0.75,       // land income grows slower than land
   cityGold: 3,         // gold per second from each finished City
   mineGold: 10,        // gold per second from each finished Mine
+  portGold: 4,         // gold per second from each finished Port
+  portTrade: 1,        // plus this per second for every other finished port (anyone's) on the same sea...
+  portTradeMax: 6,     // ...counting at most this many
   priceCity: 500,      // base price of a City
   priceFort: 400,      // base price of a Fort
   priceMine: 400,      // base price of a Mine

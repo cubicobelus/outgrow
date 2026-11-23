@@ -577,10 +577,19 @@ class Game {
   }
 
   // Gold per second now: base + land + finished Cities and Mines.
+  // Trade: other finished ports, anyone's, on the same sea as this one (at most portTradeMax).
+  tradePartners(b) {
+    const sea = this.seaOf(this.portHome(b.tile));
+    let n = 0;
+    for (const c of this.buildings) if (c !== b && c.kind === 'port' && c.done && this.seaOf(this.portHome(c.tile)) === sea && ++n >= this.rules.portTradeMax) break;
+    return n;
+  }
+
   goldRateOf(p) {
     let r = this.rules.goldBase + this.rules.goldPerTile * Math.pow(p.tiles, this.rules.goldExp);
     for (const b of this.buildings) if (b.done && b.owner === p.id) {
       if (b.kind === 'city') r += this.rules.cityGold; else if (b.kind === 'mine') r += this.rules.mineGold;
+      else if (b.kind === 'port') r += this.rules.portGold + this.rules.portTrade * this.tradePartners(b);
     }
     return r;
   }
