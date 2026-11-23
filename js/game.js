@@ -26,6 +26,8 @@ class Game {
     this.feed = [];    // who was taken out by whom, for the kill feed: { victim, killer, time }
     this.wakes = []; // routes of boats that just landed, kept briefly so their trail can fade
     this.eliminated = []; // players in the order they fell
+    this.history = { t: [], tiles: [], troops: [] }; // sampled every sampleEvery ticks, for the end-of-match graph
+    this.sampleEvery = 20; this.ticks = 0;
     this.dirty = new Set();
     this.time = 0;
     this.phase = 'start';
@@ -43,7 +45,7 @@ class Game {
   addPlayer(name, color, botType) {
     const p = {
       id: this.players.length, name, color, isBot: !!botType, botType, alive: true, spawned: false,
-      troops: 0, tiles: 0, sumX: 0, sumY: 0, border: new Set(), nextThink: 0,
+      troops: 0, tiles: 0, peak: 0, kills: 0, sumX: 0, sumY: 0, border: new Set(), nextThink: 0,
       spawnAt: 0.5 + this.rand() * (this.rules.spawnTime - 1.5), // when a bot places its start
     };
     this.players.push(p);
@@ -99,6 +101,7 @@ class Game {
   eliminate(p, by) {
     p.alive = false;
     this.eliminated.push(p);
+    if (by !== undefined && by !== NEUTRAL && by !== p.id) this.players[by].kills++;
     this.feed.push({ victim: p.name, killer: by !== undefined && by !== NEUTRAL ? this.players[by].name : null, time: this.time });
     if (this.feed.length > 20) this.feed.shift();
     this.boats = this.boats.filter(b => b.owner !== p.id);
@@ -522,6 +525,20 @@ class Game {
     }
     this.attacks = keep;
     this.stepBoats();
+    for (const p of this.players) if (p.tiles > p.peak) p.peak = p.tiles;
+    if (this.ticks++ % this.sampleEvery === 0) this.record();
+  }
+
+  // One history sample (no random numbers, so it cannot change a match). Past 600 samples every other one is dropped.
+  record() {
+    const h = this.history;
+    h.t.push(this.time);
+    h.tiles.push(this.players.map(p => p.tiles));
+    h.troops.push(this.players.map(p => Math.round(p.troops)));
+    if (h.t.length > 600) {
+      for (const k of ['t', 'tiles', 'troops']) h[k] = h[k].filter((_, i) => i % 2 === 0);
+      this.sampleEvery *= 2;
+    }
   }
 
   // The winning player, or null while the match is on.

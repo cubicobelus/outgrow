@@ -411,10 +411,51 @@ function showEnd(result) {
     ['Land', `${(me.tiles / game.landTiles * 100).toFixed(1)}%`],
     ['Peak land', `${(me.peak / game.landTiles * 100).toFixed(1)}%`],
     ['Rank', `${humanRank()} of ${game.players.filter(p => p.spawned).length}`],
+    ['Kills', me.kills],
     ['Time', mmss(game.freeplay ? game.time : Math.min(game.time, game.rules.matchTime))],
   ];
   el('stats').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
   showScreen('overlay');
+  drawGraph();
+  el('taken').innerHTML = game.feed.map(f =>
+    `<li>${esc(f.victim)}${f.killer ? ' by ' + esc(f.killer) : ''}, ${mmss(f.time)}</li>`).join('');
+  el('takenBox').hidden = !game.feed.length;
+}
+
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Land share over time, one line per player who spawned; the human's line is thicker.
+function drawGraph() {
+  const cv = el('graph'), ratio = window.devicePixelRatio || 1;
+  const W = cv.clientWidth || 260, H = cv.clientHeight || 160;
+  cv.width = Math.round(W * ratio); cv.height = Math.round(H * ratio);
+  const c = cv.getContext('2d');
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  c.clearRect(0, 0, W, H);
+  const hs = game.history, t = hs.t.slice(), tiles = hs.tiles.slice();
+  if (!t.length || t[t.length - 1] < game.time - 0.05) { t.push(game.time); tiles.push(game.players.map(p => p.tiles)); }
+  const L = 30, R = 6, T = 12, B = 16, pw = W - L - R, ph = H - T - B;
+  const t1 = Math.max(t[t.length - 1], 1);
+  let mx = 0.05;
+  for (const row of tiles) for (const v of row) mx = Math.max(mx, v / game.landTiles);
+  mx = Math.min(1, Math.ceil(mx * 20) / 20);
+  const X = s => L + s / t1 * pw, Y = f => T + ph - f / mx * ph;
+  c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(L, T + 0.5); c.lineTo(L + pw, T + 0.5); c.moveTo(L, T + ph + 0.5); c.lineTo(L + pw, T + ph + 0.5); c.stroke();
+  c.fillStyle = '#9aabbf'; c.font = '10px system-ui, sans-serif';
+  c.textAlign = 'right'; c.textBaseline = 'middle';
+  c.fillText(`${Math.round(mx * 100)}%`, L - 4, T); c.fillText('0%', L - 4, T + ph);
+  c.textBaseline = 'alphabetic';
+  c.textAlign = 'left'; c.fillText(mmss(0), L, H - 3);
+  c.textAlign = 'right'; c.fillText(mmss(t1), L + pw, H - 3);
+  c.lineJoin = 'round';
+  const order = game.players.filter(p => p.spawned && p !== game.human).concat(game.human.spawned ? [game.human] : []);
+  for (const p of order) {
+    c.strokeStyle = `rgb(${p.color.join()})`; c.lineWidth = p === game.human ? 2.5 : 1.25;
+    c.beginPath();
+    t.forEach((s, k) => { const x = X(s), y = Y(tiles[k][p.id] / game.landTiles); k ? c.lineTo(x, y) : c.moveTo(x, y); });
+    c.stroke();
+  }
 }
 
 // A short warning the first time each attack or boat heads for the human.

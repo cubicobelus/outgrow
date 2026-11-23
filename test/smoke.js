@@ -136,6 +136,19 @@ check('human spawns, attacks neutral land, gains tiles', () => {
   return r;
 });
 
+check('history is sampled every 2 s and peak tracks every player', () => {
+  ctx.g = run(ctx, `(function () {
+    const g = new Game(loadWorldMap('europe'), 9, [...Array(6).fill('medium')]); g.human.alive = false; return g;
+  })()`);
+  run(ctx, 'playStart(g); steps(g, 60)');
+  const h = ctx.g.history, n = h.t.length;
+  assert(n >= 25 && n <= 35, 'history has ' + n + ' samples');
+  assert(h.tiles.length === n && h.troops.length === n, 'tiles/troops length differs from t');
+  assert(h.tiles.every(r => r.length === ctx.g.players.length), 'a sample row is the wrong width');
+  assert(ctx.g.players.every(p => p.peak >= p.tiles), 'peak below current tiles');
+  return n + ' samples';
+});
+
 const ok = results.filter(Boolean).length;
 console.log(ok + '/' + results.length + ' passed');
 process.exit(ok === results.length ? 0 : 1);
