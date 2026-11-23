@@ -171,9 +171,114 @@ class Renderer {
       ctx.strokeText(fmt(p.troops), x, y + size * 0.45);
       ctx.fillText(fmt(p.troops), x, y + size * 0.45);
     }
+    this.drawBuildings();
     this.drawClashes();
     this.drawAttacks();
     this.drawBoats();
+    this.drawBuildOverlay();
+  }
+
+  // Everything the buildings add to the map: ore gems, siege rings, icons with build rings, port ships, splashes.
+  drawBuildings() {
+    const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr;
+    if (!g.rules.buildings) return;
+    const W = this.canvas.width, H = this.canvas.height, pulse = 0.5 + 0.5 * Math.sin(performance.now() / 350);
+    const sx = t => v.x + (t % g.w + 0.5) * v.scale, sy = t => v.y + (Math.floor(t / g.w) + 0.5) * v.scale;
+    const on = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;
+    // Ore spots with no mine: a small gold-grey gem, subtle at every zoom.
+    const gem = Math.max(6 * k, Math.min(13 * k, v.scale * 0.6));
+    for (const t of g.ores) {
+      if (g.buildingAt(t)) continue;
+      const x = sx(t), y = sy(t);
+      if (on(x, y, 20)) drawBuildingIcon(ctx, 'mine', x, y, gem, [200, 186, 120], 0.8, true);
+    }
+    // Active siege camps: a softly pulsing ring of their radius in the owner's colour.
+    for (const b of g.buildings) {
+      if (b.kind !== 'siege' || !b.done || b.until <= g.time) continue;
+      const x = sx(b.tile), y = sy(b.tile), r = g.rules.siegeRadius * v.scale, c = g.players[b.owner].color;
+      if (!on(x, y, r)) continue;
+      ctx.fillStyle = `rgba(${c}, ${0.05 + 0.05 * pulse})`;
+      ctx.strokeStyle = `rgba(${c}, ${0.5 + 0.4 * pulse})`;
+      ctx.lineWidth = 2.5 * k;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    const size = Math.max(10 * k, Math.min(28 * k, v.scale * 0.9));
+    for (const b of g.buildings) {
+      const x = sx(b.tile), y = sy(b.tile);
+      if (!on(x, y, 40)) continue;
+      const c = g.players[b.owner].color;
+      drawBuildingIcon(ctx, b.kind, x, y, size, c, b.done ? 1 : 0.5);
+      if (!b.done) { // ring filling as it builds
+        const f = Math.max(0, Math.min(1, 1 - (b.doneAt - g.time) / g.rules.buildTime));
+        ctx.lineWidth = Math.max(2 * k, size * 0.1);
+        ctx.strokeStyle = 'rgba(10, 14, 22, 0.7)';
+        ctx.beginPath(); ctx.arc(x, y, size * 0.72, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#ffd54a';
+        ctx.beginPath(); ctx.arc(x, y, size * 0.72, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
+      }
+    }
+    // Port ships face the way they last moved.
+    this.shipDir = this.shipDir || new WeakMap();
+    for (const b of g.buildings) {
+      const s = b.ship;
+      if (!s) continue;
+      const last = this.shipDir.get(s) || { x: s.x, y: s.y, a: 0 };
+      if (Math.hypot(s.x - last.x, s.y - last.y) > 0.01) { last.a = Math.atan2(s.y - last.y, s.x - last.x); last.x = s.x; last.y = s.y; }
+      this.shipDir.set(s, last);
+      const x = v.x + (s.x + 0.5) * v.scale, y = v.y + (s.y + 0.5) * v.scale;
+      if (!on(x, y, 30)) continue;
+      const L = Math.max(5 * k, Math.min(12 * k, v.scale * 0.55));
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(last.a); ctx.scale(L, L);
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-1, -0.45); ctx.lineTo(0.6, -0.45); ctx.lineTo(1.1, 0); ctx.lineTo(0.6, 0.45); ctx.lineTo(-1, 0.45); ctx.closePath();
+      ctx.fillStyle = '#2b2118'; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 0.16;
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = `rgb(${g.players[b.owner].color})`;
+      ctx.fillRect(-0.7, -0.17, 1.3, 0.34);
+      ctx.restore();
+    }
+    // A boat sunk by a port ship: a white ring that widens and fades in a second.
+    for (const sp of g.splashes) {
+      const t = 1 - Math.max(0, sp.until - g.time);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * (1 - t)})`;
+      ctx.lineWidth = 2.5 * k;
+      ctx.beginPath(); ctx.arc(v.x + (sp.x + 0.5) * v.scale, v.y + (sp.y + 0.5) * v.scale, (6 + 26 * t) * k, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  // While a kind is armed: the hovered tile in green or red, the fort or siege radius, ore spots stressed.
+  drawBuildOverlay() {
+    const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, kind = this.armed;
+    if (!kind || !g.rules.buildings) return;
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 250);
+    if (kind === 'mine') {
+      for (const t of g.ores) {
+        if (g.buildingAt(t)) continue;
+        const x = v.x + (t % g.w + 0.5) * v.scale, y = v.y + (Math.floor(t / g.w) + 0.5) * v.scale;
+        const r = Math.max(9 * k, Math.min(16 * k, v.scale * 0.8));
+        ctx.strokeStyle = `rgba(255, 213, 74, ${0.6 + 0.4 * pulse})`;
+        ctx.fillStyle = 'rgba(255, 213, 74, 0.2)';
+        ctx.lineWidth = 2 * k;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+    const t = this.hoverTile;
+    if (t === undefined || t < 0) return;
+    const ok = !g.canBuild(g.human, kind, t), col = ok ? '80, 220, 110' : '255, 80, 60';
+    const x = v.x + (t % g.w) * v.scale, y = v.y + Math.floor(t / g.w) * v.scale;
+    if (kind === 'fort' || kind === 'siege') {
+      const r = (kind === 'fort' ? g.rules.fortRadius : g.rules.siegeRadius) * v.scale;
+      ctx.fillStyle = `rgba(${col}, 0.1)`; ctx.strokeStyle = `rgba(${col}, 0.8)`; ctx.lineWidth = 2 * k;
+      ctx.setLineDash([8 * k, 6 * k]);
+      ctx.beginPath(); ctx.arc(x + v.scale / 2, y + v.scale / 2, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 4 * k;
+    ctx.strokeRect(x, y, v.scale, v.scale);
+    ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 2 * k;
+    ctx.strokeRect(x, y, v.scale, v.scale);
   }
 
   // One label per separate piece of territory, at the tile deepest inside it, so a name always
@@ -365,4 +470,57 @@ function fmt(n) {
   if (n >= 1e4) return (n / 1e3).toFixed(0) + 'k';
   if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
   return Math.floor(n).toString();
+}
+
+// ---- building icons: one set of paths on a 24 x 24 grid, drawn on the map and as SVG in the page ----
+
+const BUILD_KINDS = ['city', 'fort', 'mine', 'port', 'siege'];
+const BUILD_NAMES = { city: 'City', fort: 'Fort', mine: 'Mine', port: 'Port', siege: 'Siege' };
+// fill: a solid shape in the owner's colour; otherwise strokes (a thick dark line under a thinner coloured one).
+const BUILD_ICONS = {
+  city: { fill: true, d: 'M3 12 L12 3.5 L21 12 L18.5 12 L18.5 20.5 L5.5 20.5 L5.5 12 Z' },
+  fort: { fill: true, d: 'M12 2.5 L20 5.5 L20 12 C20 17 16.5 20 12 22 C7.5 20 4 17 4 12 L4 5.5 Z' },
+  mine: { fill: true, d: 'M7 4 L17 4 L22 10 L12 21 L2 10 Z', detail: 'M2 10 L22 10 M9 4 L12 10 L15 4 M12 10 L12 21' },
+  port: { fill: false, d: 'M12 7 L12 21 M7.5 10.5 L16.5 10.5 M4.5 14.5 C5 18.5 8 21 12 21 C16 21 19 18.5 19.5 14.5 M12 3.2 m-2.3 0 a2.3 2.3 0 1 0 4.6 0 a2.3 2.3 0 1 0 -4.6 0' },
+  siege: { fill: false, d: 'M4 4 L19 19 M20 4 L5 19 M13.5 18.5 L18.5 13.5 M10.5 18.5 L5.5 13.5' },
+};
+const ICON_PATHS = {};
+for (const kind of BUILD_KINDS) {
+  ICON_PATHS[kind] = { d: new Path2D(BUILD_ICONS[kind].d), detail: BUILD_ICONS[kind].detail ? new Path2D(BUILD_ICONS[kind].detail) : null };
+}
+
+// An icon centred at (x, y), `size` canvas pixels across, in rgb `color`, with a dark outline.
+// plain: no light disc behind it (the small ore gems).
+function drawBuildingIcon(ctx, kind, x, y, size, color, alpha, plain) {
+  const ic = BUILD_ICONS[kind], pa = ICON_PATHS[kind];
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  if (!plain) { // a light disc keeps the icon readable on every terrain colour
+    ctx.fillStyle = 'rgba(245, 246, 240, 0.8)';
+    ctx.beginPath(); ctx.arc(0, 0, size * 0.62, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.55)'; ctx.lineWidth = Math.max(1, size * 0.05); ctx.stroke();
+  }
+  ctx.scale(size / 24, size / 24);
+  ctx.translate(-12, -12);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const fill = `rgb(${color.map(Math.round)})`;
+  if (ic.fill) {
+    ctx.fillStyle = fill; ctx.strokeStyle = '#10161f'; ctx.lineWidth = 2;
+    ctx.fill(pa.d); ctx.stroke(pa.d);
+    if (pa.detail) { ctx.strokeStyle = 'rgba(16, 22, 31, 0.7)'; ctx.lineWidth = 1.2; ctx.stroke(pa.detail); }
+  } else {
+    ctx.strokeStyle = '#10161f'; ctx.lineWidth = 5; ctx.stroke(pa.d);
+    ctx.strokeStyle = fill; ctx.lineWidth = 2.6; ctx.stroke(pa.d);
+  }
+  ctx.restore();
+}
+
+// The same icon as inline SVG for buttons and the help screen (stroke-based ones get an outline path under).
+function buildIconSvg(kind, px, color) {
+  const ic = BUILD_ICONS[kind], c = color || '#e0ab34';
+  const body = ic.fill
+    ? `<path d="${ic.d}" fill="${c}" stroke="#10161f" stroke-width="2" stroke-linejoin="round"/>` + (ic.detail ? `<path d="${ic.detail}" fill="none" stroke="rgba(16,22,31,.7)" stroke-width="1.2" stroke-linejoin="round"/>` : '')
+    : `<path d="${ic.d}" fill="none" stroke="#10161f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="${ic.d}" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<svg class="bi" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 }

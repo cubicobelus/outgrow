@@ -26,6 +26,7 @@ const store = {
 };
 let tutorial = null; // while the tutorial runs: { step, t, size, rivalTiles }
 let game, renderer, mode = 'menu', share = 0.4, speed = 1, paused = false, acc = 0, last = 0;
+let armed = null; // the building kind picked in the build bar, waiting for a map click
 let msgTimer = 0, ended = false, watching = false, howFrom = 'menu';
 let warned = new Set(); // attacks and boats on the human already announced
 
@@ -67,6 +68,7 @@ function load(lineup, human) {
   renderer = new Renderer(canvas, game);
   renderer.resize();
   ended = false; watching = false; paused = false; acc = 0; warned = new Set();
+  setArmed(null);
   if (setup.map === 'random' && human) showMsg(`Random map: ${MAP_INFO.find(m => m.id === id).name}`, 4);
   else showMsg('', 0);
 }
@@ -96,6 +98,7 @@ const COACH = [
   'Click open land beside you to send troops and grow.',
   'Troops grow toward a cap set by your land. Watch the Troops bar.',
   'Blue is a rival. Grow until you touch it, then click its land to attack.',
+  'You earn gold from your land. Pick City in the build bar, then click your land.',
   'Arrows show fronts: gold are yours, red are attacks on you.',
   "That's it. Biggest land at 15 minutes wins.",
 ];
@@ -117,6 +120,7 @@ function startTutorial() {
   renderer = new Renderer(canvas, game);
   renderer.resize();
   ended = false; watching = false; paused = false; acc = 0; warned = new Set();
+  setArmed(null);
   showMsg('', 0);
   setSpeed(1);
   tutorial = { step: 0, t: 0, size: 0, rivalTiles: game.players[1].tiles };
@@ -130,6 +134,7 @@ function showCoach() {
   el('coach').hidden = false;
   const troops = [el('troops').parentElement, el('fill').parentElement];
   troops.forEach(n => n.classList.toggle('focus', tutorial.step === 2));
+  document.querySelector('#build [data-kind=city]').classList.toggle('focus', tutorial.step === 4);
 }
 
 function finishTutorial() {
@@ -162,7 +167,11 @@ function tutorialTick(dt) {
   } else if (T.step === 1) done = me.tiles >= T.size * 3;
   else if (T.step === 2) done = T.t >= 5;
   else if (T.step === 3) done = game.attacks.some(a => a.attacker === me.id && a.target === rival.id) || rival.tiles < T.rivalTiles;
-  else if (T.step === 4) done = T.t >= 4;
+  else if (T.step === 4) {
+    const price = game.price(me, 'city');
+    if (me.gold < price) me.gold = price; // the tutorial pays for the City
+    done = game.buildings.some(b => b.owner === me.id && b.kind === 'city');
+  } else if (T.step === 5) done = T.t >= 4;
   if (done && T.step < COACH.length - 1) { T.step++; T.t = 0; showCoach(); }
 }
 
@@ -286,6 +295,32 @@ function renderSetup() {
   el('summary').textContent = `${mapName}${setup.map === 'random' ? '' : ` (${sizeClass(mapLand(setup.map))})`}, ${total + 1} players, ${who}`;
 }
 
+// ---- building ----
+
+const BUILD_KEYS = { c: 'city', f: 'fort', m: 'mine', p: 'port', s: 'siege' };
+el('build').innerHTML = BUILD_KINDS.map(k =>
+  `<button data-kind="${k}" title="${BUILD_NAMES[k]} (${k === 'siege' ? 'S' : k[0].toUpperCase()})">${buildIconSvg(k, 22)}<span class="t"><span class="nm">${BUILD_NAMES[k]}</span><span class="pr"></span></span></button>`).join('');
+
+document.querySelectorAll('[data-icon]').forEach(n => { n.innerHTML = buildIconSvg(n.dataset.icon, 24); }); // the help screen's icons
+
+// Arms a building kind (null or the same kind again disarms). Not while placing starts.
+function setArmed(kind) {
+  if (kind && (mode !== 'game' || ended || !game.rules.buildings)) kind = null;
+  if (kind && game.phase === 'start') { showMsg('Wait for the start to end.', 2); kind = null; }
+  armed = kind === armed ? null : kind;
+  document.querySelectorAll('#build button').forEach(b => b.classList.toggle('on', b.dataset.kind === armed));
+}
+
+function buildAt(i) {
+  const me = game.human, kind = armed, why = game.canBuild(me, kind, i);
+  if (why) {
+    showMsg(tutorial && why.startsWith('Land just taken') ? "Pick land you've held a little longer" : why, 2.5);
+    return;
+  }
+  game.build(me, kind, i);
+  setArmed(null);
+}
+
 // ---- input ----
 
 function clickTile(clientX, clientY) {
@@ -293,6 +328,7 @@ function clickTile(clientX, clientY) {
   const i = renderer.tileAt(clientX, clientY);
   if (i < 0) return;
   const me = game.human;
+  if (armed) { if (me.alive) buildAt(i); return; }
   if (game.phase === 'start') {
     const x = i % game.w, y = (i - x) / game.w;
     if (!game.spawn(me, x, y)) showMsg(game.isLand(i) ? 'Too close to another start.' : 'Pick land, not water.', 2);
@@ -343,11 +379,13 @@ canvas.addEventListener('pointermove', e => {
 const pointerEnd = e => {
   if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
-  if (pointers.size === 0 && !dragged && e.type === 'pointerup') clickTile(e.clientX, e.clientY);
+  if (pointers.size === 0 && !dragged && e.type === 'pointerup' && e.button === 2 && armed) setArmed(null);
+  else if (pointers.size === 0 && !dragged && e.type === 'pointerup') clickTile(e.clientX, e.clientY);
   if (pointers.size < 2) pinchDist = 0;
 };
 canvas.addEventListener('pointerup', pointerEnd);
 canvas.addEventListener('pointercancel', pointerEnd);
+canvas.addEventListener('contextmenu', e => { if (mode === 'game') e.preventDefault(); });
 canvas.addEventListener('wheel', e => {
   if (mode !== 'game') return;
   e.preventDefault();
@@ -377,6 +415,7 @@ window.addEventListener('keydown', e => {
   if (mode !== 'game') return;
   if (e.key === 'Escape') {
     if (!el('how').hidden) { showScreen(howFrom); return; }
+    if (armed) { setArmed(null); return; }
     setPaused(!paused);
   } else if (paused && !el('pause').hidden) {
     return;
@@ -386,6 +425,8 @@ window.addEventListener('keydown', e => {
   else if (e.key.startsWith('Arrow')) {
     renderer.panBy(e.key === 'ArrowLeft' ? 80 : e.key === 'ArrowRight' ? -80 : 0, e.key === 'ArrowUp' ? 80 : e.key === 'ArrowDown' ? -80 : 0);
     e.preventDefault();
+  } else if (BUILD_KEYS[e.key.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!paused && !ended) setArmed(BUILD_KEYS[e.key.toLowerCase()]);
   } else if (e.key >= '1' && e.key <= '5') setShare(SHARES[+e.key - 1]);
   else if (e.key === ' ' && !ended) { paused = !paused; e.preventDefault(); }
 });
@@ -408,6 +449,7 @@ el('mapGrid').addEventListener('click', e => {
   if (!b) return;
   setup.map = b.dataset.map; setup.count = defaultBots(setup.map); renderSetup(); toMenu();
 });
+el('build').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setArmed(b.dataset.kind); });
 el('shares').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setShare(+b.dataset.share); });
 el('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
 el('play').addEventListener('click', startMatch);
@@ -445,6 +487,18 @@ function updateHud() {
   const me = game.human, cap = game.capOf(me);
   el('troops').textContent = `${fmt(me.troops)} / ${fmt(cap)}`;
   el('fill').style.width = `${Math.min(100, me.troops / cap * 100)}%`;
+  el('goldRow').hidden = !game.rules.buildings;
+  el('build').hidden = !game.rules.buildings;
+  if (game.rules.buildings) {
+    el('gold').textContent = fmt(me.gold);
+    el('goldRate').textContent = `+${fmt(me.goldRate)}/s`;
+    document.querySelectorAll('#build button').forEach(b => {
+      const price = game.price(me, b.dataset.kind), t = fmt(price);
+      const pr = b.querySelector('.pr');
+      if (pr.textContent !== t) pr.textContent = t;
+      b.classList.toggle('poor', me.gold < price);
+    });
+  }
   el('growth').textContent = `+${fmt(growthPerSec(me.troops, cap))}/s`;
   el('fronts').textContent = `${game.frontCount(me.id)} / ${game.rules.maxFronts}`;
   el('land').textContent = `${me.tiles} tiles (${(me.tiles / game.landTiles * 100).toFixed(1)}%)`;
@@ -473,8 +527,41 @@ function updateHud() {
 }
 
 // Stats for the player under the mouse (a temporary aid): troops, cap, growth, land, fronts.
+function buildingNear(tile) {
+  if (tile < 0 || !game.rules.buildings) return null;
+  const hit = game.buildingAt(tile);
+  if (hit) return hit;
+  // At low zoom a tile is tiny: accept a building within about one tile of the cursor.
+  if (renderer.view.scale / renderer.dpr >= 14) return null;
+  const x = tile % game.w, y = (tile - x) / game.w;
+  let best = null, bd = 3;
+  for (const b of game.buildings) { const d = (b.x - x) ** 2 + (b.y - y) ** 2; if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+
+function buildingTip(b) {
+  const R = game.rules, q = game.players[b.owner], pct = x => Math.round(x * 100);
+  const left = b.done ? '' : `Building: ${Math.ceil(Math.max(0, b.doneAt - game.time))}s left. `;
+  const effect = {
+    city: `+${pct(R.cityCap)}% troop cap, +${R.cityGold} gold/s`,
+    fort: `Attackers pay up to +${pct(R.fortBoost)}% nearby; lost if taken`,
+    mine: `+${R.mineGold} gold/s`,
+    port: 'Its ship wears down enemy boats nearby',
+    siege: `Enemy land nearby defends like fresh ground; ${Math.ceil(Math.max(0, (b.done ? b.until : b.doneAt + R.siegeTime) - game.time))}s left`,
+  }[b.kind];
+  return `<b>${BUILD_NAMES[b.kind]}</b> <span style="color:var(--dim)">${esc(q.name)}</span><div>${left}${effect}</div>`;
+}
+
 function updateTip() {
-  const tip = el('tip'), o = mouse.tile >= 0 ? game.owner[mouse.tile] : NEUTRAL;
+  const tip = el('tip'), o = mouse.tile >= 0 ? game.owner[mouse.tile] : NEUTRAL, bld = mode === 'game' ? buildingNear(mouse.tile) : null;
+  if (bld) {
+    tip.innerHTML = buildingTip(bld);
+    tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.min(innerWidth - w - 8, mouse.x + 16) + 'px';
+    tip.style.top = Math.min(innerHeight - h - 8, mouse.y + 16) + 'px';
+    return;
+  }
   if (mode !== 'game' || o === NEUTRAL || !game.players[o].alive) { tip.hidden = true; return; }
   const q = game.players[o], cap = game.capOf(q);
   const row = (k, v) => `<div class="r"><span>${k}</span><span>${v}</span></div>`;
@@ -646,6 +733,8 @@ function frame(now) {
   if (inGame && game.phase === 'start') {
     el('start').textContent = `${game.human.spawned ? 'Click to move your start' : 'Click open land to place your start'}: ${Math.ceil(game.startLeft)}s`;
   }
+  renderer.armed = mode === 'game' ? armed : null;
+  renderer.hoverTile = mouse.tile;
   renderer.draw(dt);
   if (inGame) { updateHud(); updateTip(); } else el('tip').hidden = true;
   requestAnimationFrame(frame);

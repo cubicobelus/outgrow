@@ -13,6 +13,7 @@
   <div class="clock"><span class="label" id="clockLabel">Time left</span><span id="clock"></span></div>
   <div class="row"><span class="label">Troops</span><span id="troops"></span></div>
   <div class="bar" title="Troops toward your cap"><div id="fill"></div></div>
+  <div class="row" id="goldRow" title="Gold comes in from your land. Spend it on buildings."><span class="label">Gold</span><span><span id="gold"></span> <span id="goldRate" class="dim"></span></span></div>
   <div class="row"><span class="label">Growth</span><span id="growth"></span></div>
   <div class="row"><span class="label">Land</span><span id="land"></span></div>
   <div class="row" title="Your troops spread over your land: what each tile costs an attacker"><span class="label">Troops per tile</span><span id="density"></span></div>
@@ -34,6 +35,8 @@
   <div id="shares" class="seg"></div>
   <span id="hover"></span>
 </div>
+
+<div id="build" class="panel"></div>
 
 <div id="tip" hidden></div>
 
@@ -84,6 +87,15 @@
       <section><h3>Start</h3><p>In the first seconds, click open land to place your start. Click again to move it.</p></section>
       <section><h3>Troops</h3><p>Troops grow on their own up to a <b>cap</b> set by your land. Growth is fastest around <b>40%</b> of the cap and stops when you are full.</p></section>
       <section><h3>Attack</h3><p>Click open land or a neighbour to send the chosen share of your troops. Click across water to send a boat. Up to <b>4 fronts</b> at once. Attacking a player costs more the more troops they hold, so strike when you clearly outnumber them.</p></section>
+      <section class="span"><h3>Gold and buildings</h3><p>Gold comes in from your land. Spend it on buildings; each copy costs more.</p>
+        <div class="bl">
+          <span data-icon="city"></span><span><b>City</b> <kbd>C</kbd> more troop cap and gold</span>
+          <span data-icon="fort"></span><span><b>Fort</b> <kbd>F</kbd> your land nearby costs attackers more</span>
+          <span data-icon="mine"></span><span><b>Mine</b> <kbd>M</kbd> gold, only on ore gems</span>
+          <span data-icon="port"></span><span><b>Port</b> <kbd>P</kbd> its ship wears down enemy boats</span>
+          <span data-icon="siege"></span><span><b>Siege</b> <kbd>S</kbd> weakens enemy land nearby for a while</span>
+        </div>
+        <p class="dim">Pick one, then click your land. New land is too fresh to build on for 20 seconds. <kbd>Esc</kbd> or a right click cancels.</p></section>
       <section><h3>Terrain</h3>
         <div class="chips">
           <span><i style="background:rgb(150,178,104)"></i>Plains &times;1</span>
@@ -107,7 +119,8 @@
           <span>Scroll, pinch, <kbd>+</kbd> <kbd>&minus;</kbd></span><span>Zoom (<kbd>0</kbd> whole map)</span>
           <span>Drag, arrow keys</span><span>Move the map</span>
           <span><kbd>Space</kbd></span><span>Pause</span>
-          <span><kbd>Esc</kbd></span><span>Menu</span>
+          <span><kbd>C</kbd> <kbd>F</kbd> <kbd>M</kbd> <kbd>P</kbd> <kbd>S</kbd></span><span>Pick a building</span>
+          <span><kbd>Esc</kbd></span><span>Menu (or cancel a building)</span>
         </div>
         <p class="dim">Panels never block the map: click straight through them.</p></section>
     </div>
