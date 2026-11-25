@@ -246,6 +246,13 @@ function botBuild(game, p) {
   const afford = (kind, urgent) => p.gold >= game.price(p, kind) + (urgent || kind === 'mine' || kind === 'city' ? 0 : reserve);
   const tryOn = (kind, tiles) => { for (const t of tiles) if (!game.canBuild(p, kind, t) && game.build(p, kind, t)) return true; return false; };
 
+  // Recruit (Medium and up): spare gold buys troops while the army is below the growth sweet spot (40% of
+  // the cap), where troops grow slowest; the next City's price stays saved unless the army is nearly empty.
+  if (!easy && R.recruit) {
+    const cap = game.capOf(p), low = p.troops < 0.4 * cap;
+    if (low && p.gold >= game.recruitPrice(p) + (p.troops < 0.15 * cap ? 0 : reserve) && game.recruit(p)) return;
+  }
+
   if (easy) {
     if (game.rand() < 0.5) return;
     const kinds = ['city', 'fort'].filter(k => p.gold >= game.price(p, k));

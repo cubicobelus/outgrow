@@ -64,6 +64,10 @@ const ECON = {
   shipSpeed: 16,       // tiles per second
   portDps: 0.02,       // troops per second taken from a boat, as a share of the Port owner's cap
   shipReach: 2,        // a ship damages a boat within this many tiles
+  recruit: true,       // gold can buy troops: Recruit adds recruitShare of the cap (never past it)
+  recruitShare: 0.1,   // share of the cap one Recruit adds
+  priceRecruit: 300,   // gold for the first Recruit
+  recruitGrowth: 1.15, // each Recruit this match makes the next one cost x this
   orePerLand: 450,     // one ore spot per this many land tiles (hills and mountains only)
   oreGap: 12,          // ore spots are at least this many tiles apart
 };

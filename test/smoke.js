@@ -285,6 +285,22 @@ check('buildings: a finished City raises the cap 6%, a building one does not', (
   return r[3].toFixed(0) + ' -> ' + r[2].toFixed(0);
 });
 
+check('buildings: Recruit adds 10% of the cap for gold, never past the cap, and gets dearer', () => {
+  const r = rb(`(function () {
+    const g = duel(), h = g.players[0], cap = g.capOf(h), o = {};
+    h.gold = 10000; h.troops = 0.2 * cap;
+    o.ok1 = g.recruit(h); o.t1 = h.troops / cap; o.gold1 = h.gold; o.p2 = g.recruitPrice(h);
+    h.troops = 0.95 * cap; o.ok2 = g.recruit(h); o.t2 = h.troops / cap;
+    o.atCap = g.canRecruit(h); o.ok3 = g.recruit(h);
+    h.troops = 0.1 * cap; h.gold = 10; o.poor = g.canRecruit(h);
+    return o;
+  })()`);
+  assert(r.ok1 && Math.abs(r.t1 - 0.3) < 1e-9 && r.gold1 === 9700, 'first recruit ' + JSON.stringify(r));
+  assert(r.p2 === 345, 'second price ' + r.p2);
+  assert(r.ok2 && Math.abs(r.t2 - 1) < 1e-9, 'went past the cap: ' + r.t2);
+  assert(r.atCap === 'Already at your troop cap' && !r.ok3 && r.poor === 'Not enough gold', 'reasons ' + r.atCap + ' / ' + r.poor);
+  return '20% -> 30% of cap for 300, next 345';
+});
 check('buildings: a Fort raises attack cost near it, not past the radius, and dies when taken', () => {
   const r = rb(`(function () {
     const g = duel(), h = g.players[0], b = g.players[1], cx = g.cx, cy = g.cy;
