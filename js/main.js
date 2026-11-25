@@ -298,8 +298,9 @@ function renderSetup() {
 // ---- building ----
 
 const BUILD_KEYS = { c: 'city', f: 'fort', m: 'mine', p: 'port', s: 'siege' };
-el('build').innerHTML = BUILD_KINDS.map(k =>
-  `<button data-kind="${k}" title="${BUILD_NAMES[k]} (${k === 'siege' ? 'S' : k[0].toUpperCase()})">${buildIconSvg(k, 22)}<span class="t"><span class="nm">${BUILD_NAMES[k]}</span><span class="pr"></span></span></button>`).join('');
+// Recruit sits at the end of the bar: one click (or R) turns gold into troops at once, nothing to place.
+el('build').innerHTML = [...BUILD_KINDS, 'recruit'].map(k =>
+  `<button data-kind="${k}"${k === 'recruit' ? ' class="rec"' : ''} title="${k === 'recruit' ? `Recruit (R): gold into troops, ${Math.round(ECON.recruitShare * 100)}% of your cap` : BUILD_NAMES[k] + ' (' + (k === 'siege' ? 'S' : k[0].toUpperCase()) + ')'}">${buildIconSvg(k, 22)}<span class="t"><span class="nm">${BUILD_NAMES[k]}</span><span class="pr"></span></span></button>`).join('');
 
 document.querySelectorAll('[data-icon]').forEach(n => { n.innerHTML = buildIconSvg(n.dataset.icon, 24); }); // the help screen's icons
 
@@ -309,6 +310,14 @@ function setArmed(kind) {
   if (kind && game.phase === 'start') { showMsg('Wait for the start to end.', 2); kind = null; }
   armed = kind === armed ? null : kind;
   document.querySelectorAll('#build button').forEach(b => b.classList.toggle('on', b.dataset.kind === armed));
+}
+
+function doRecruit() {
+  if (mode !== 'game' || ended || paused || !game.rules.buildings) return;
+  const me = game.human, why = game.canRecruit(me), before = me.troops;
+  if (why) { showMsg(why, 2); return; }
+  game.recruit(me);
+  showMsg(`Recruited +${fmt(me.troops - before)} troops`, 2);
 }
 
 function buildAt(i) {
@@ -425,6 +434,8 @@ window.addEventListener('keydown', e => {
   else if (e.key.startsWith('Arrow')) {
     renderer.panBy(e.key === 'ArrowLeft' ? 80 : e.key === 'ArrowRight' ? -80 : 0, e.key === 'ArrowUp' ? 80 : e.key === 'ArrowDown' ? -80 : 0);
     e.preventDefault();
+  } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    doRecruit();
   } else if (BUILD_KEYS[e.key.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (!paused && !ended) setArmed(BUILD_KEYS[e.key.toLowerCase()]);
   } else if (e.key >= '1' && e.key <= '5') setShare(SHARES[+e.key - 1]);
@@ -449,7 +460,7 @@ el('mapGrid').addEventListener('click', e => {
   if (!b) return;
   setup.map = b.dataset.map; setup.count = defaultBots(setup.map); renderSetup(); toMenu();
 });
-el('build').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setArmed(b.dataset.kind); });
+el('build').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.kind === 'recruit') doRecruit(); else setArmed(b.dataset.kind); });
 el('shares').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setShare(+b.dataset.share); });
 el('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
 el('play').addEventListener('click', startMatch);
@@ -493,10 +504,10 @@ function updateHud() {
     el('gold').textContent = fmt(me.gold);
     el('goldRate').textContent = `+${fmt(me.goldRate)}/s`;
     document.querySelectorAll('#build button').forEach(b => {
-      const price = game.price(me, b.dataset.kind), t = fmt(price);
+      const rec = b.dataset.kind === 'recruit', price = rec ? game.recruitPrice(me) : game.price(me, b.dataset.kind), t = fmt(price);
       const pr = b.querySelector('.pr');
       if (pr.textContent !== t) pr.textContent = t;
-      b.classList.toggle('poor', me.gold < price);
+      b.classList.toggle('poor', rec ? !!game.canRecruit(me) : me.gold < price);
     });
   }
   el('growth').textContent = `+${fmt(growthPerSec(me.troops, cap))}/s`;
