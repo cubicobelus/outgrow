@@ -245,9 +245,10 @@ check('buildings: prices rise x1.5 per copy, Siege x1.25 per camp bought', () =>
     g.build(h, 'city', T(g, cx - 6, cy + 4)); out.push(g.price(h, 'city'));
     out.push(g.price(h, 'siege'));
     g.build(h, 'siege', T(g, cx - 1, cy)); out.push(g.price(h, 'siege'), g.price(h, 'fort'));
-    return out;
+    return out.concat(g.rules.priceSiege);
   })()`);
-  assert(r.join() === '500,750,1125,800,1000,400', 'prices ' + r.join());
+  const S = r.pop();
+  assert(r.join() === [500, 750, 1125, S, S * 1.25, 400].join(), 'prices ' + r.join());
   return r.join(' ');
 });
 
@@ -303,7 +304,7 @@ check('buildings: a Fort raises attack cost near it, not past the radius, and di
   return 'x' + (r.c1[0] / r.c0[0]).toFixed(2) + ' at 3 tiles';
 });
 
-check('buildings: a Siege camp makes enemy tiles fresh for its owner only, mutes forts in range, expires after 20 s', () => {
+check('buildings: a Siege camp makes enemy tiles fresh for its owner only, mutes forts in range, expires when its time is up', () => {
   const r = rb(`(function () {
     const g = duel(), h = g.players[0], b = g.players[1], cx = g.cx, cy = g.cy;
     const fort = T(g, cx + 6, cy), tile = T(g, cx + 3, cy), siege = T(g, cx - 1, cy);
@@ -313,7 +314,7 @@ check('buildings: a Siege camp makes enemy tiles fresh for its owner only, mutes
     o.fresh0 = g.freshness(tile, 0); o.fresh2 = g.freshness(tile, 2); o.freshNone = g.freshness(tile);
     o.cost0 = g.tileCost(tile, 1, 0); o.cost2 = g.tileCost(tile, 1, 2);
     o.mine = g.freshness(T(g, cx - 5, cy), 1);
-    steps(g, 20); calm(g);
+    steps(g, g.rules.siegeTime); calm(g);
     o.after = g.tileCost(tile, 1, 0); o.left = g.buildings.filter(x => x.kind === 'siege').length;
     return o;
   })()`);

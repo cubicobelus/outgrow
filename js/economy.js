@@ -43,7 +43,7 @@ const ECON = {
   priceFort: 400,      // base price of a Fort
   priceMine: 400,      // base price of a Mine
   pricePort: 600,      // base price of a Port
-  priceSiege: 800,     // base price of a Siege camp
+  priceSiege: 500,     // base price of a Siege camp (800 until 2026-11-25: too dear to count)
   priceGrowth: 1.5,    // each copy of a kind you own makes the next one cost x this
   siegeGrowth: 1.25,   // Siege camps are used up, so their price grows per camp bought this match
   gapCity: 8,          // minimum tiles between two Cities (any owner)
@@ -57,7 +57,7 @@ const ECON = {
   cityCap: 0.06,       // each finished City raises the owner's troop cap by this share
   fortRadius: 6,       // tiles around a Fort whose owner's land is harder to attack
   fortBoost: 0.6,      // cost x (1 + fortBoost * (1 - distance / fortRadius)) on owned tiles, strongest Fort only
-  siegeTime: 20,       // seconds a Siege camp stays active once built
+  siegeTime: 30,       // seconds a Siege camp stays active once built (20 until 2026-11-25)
   siegeRadius: 6,      // enemy tiles this close to a Siege camp defend as fresh ground against its owner
   siegeFort: 2,        // Forts within siegeRadius + this give no boost against an active siege's owner
   portRange: 25,       // a Port ship hunts boats this many tiles from its Port
