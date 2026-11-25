@@ -72,6 +72,19 @@ const BOT_TYPES = {
 
 const BOT_LINEUP = ['easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'hard', 'hard', 'expert', 'expert'];
 
+// Easy and Medium go easier on the human (Ethan 2026-11-24: spawning big in the middle had six bots on
+// him at once). When one of them picks the human it lets them be with chance MERCY.spare, and it never
+// opens a new attack on the human while MERCY.pile players already attack them. Hard gets a light
+// touch (Ethan: "even if it's 5-10%"); Expert plays it straight. Only the human is ever spared, so
+// bot-only games (sims) are unchanged.
+const MERCY = { spare: { easy: 0.5, medium: 0.35, hard: 0.1 }, pile: { easy: 2, medium: 2, hard: 3 } };
+function spares(game, p, q) {
+  if (!q || q !== game.human || !(p.botType in MERCY.spare)) return false;
+  const on = new Set(game.attacks.filter(a => a.target === q.id && a.attacker !== p.id).map(a => a.attacker));
+  for (const b of game.boats) if (b.target === q.id && b.owner !== p.id) on.add(b.owner);
+  return on.size >= MERCY.pile[p.botType] || game.rand() < MERCY.spare[p.botType];
+}
+
 const AVG_TERRAIN = 1.3; // rough average terrain multiplier, for estimates only
 
 function density(q) { return q.troops / Math.max(1, q.tiles); }
@@ -127,7 +140,7 @@ function tryBoat(game, p, share, war) {
   p.nextBoat = game.time + 2 + game.rand() * 5;
   if (game.neutralLeft() > 0 && !(game.boats.some(b => b.target === NEUTRAL) && game.rand() < 0.7) && game.sendBoat(p, NEUTRAL, null, p.troops * share)) return true;
   if (!war) return false;
-  const others = game.players.filter(q => q.alive && q.spawned && q !== p).sort((a, b) => a.troops - b.troops);
+  const others = game.players.filter(q => q.alive && q.spawned && q !== p && !spares(game, p, q)).sort((a, b) => a.troops - b.troops);
   return others.some(q => !(game.boats.some(b => b.target === q.id) && game.rand() < 0.6) && game.sendBoat(p, q.id, null, p.troops * war));
 }
 
@@ -320,6 +333,7 @@ function botThink(game, p) {
     // A neighbour that sent troops at us lately is the likelier target.
     const sore = near.filter(q => game.grudge(p, q.id) > 0.1 * cap);
     if (sore.length && game.rand() < 0.5) target = sore[Math.floor(game.rand() * sore.length)];
+    if (spares(game, p, target)) target = near.filter(q => q !== game.human).reduce((a, b) => (!a || density(b) < density(a) ? b : a), null);
   }
   const open = game.touches(p.id, NEUTRAL);
   if (open && p.troops >= P.trigger * cap && !(target && game.rand() < P.aggression)) {
@@ -339,6 +353,7 @@ function blunder(game, p, r) {
   const near = neighbourIds(game, p);
   if (k < 0.7 && near.length) {
     const big = near.reduce((a, b) => (b.troops > a.troops ? b : a));
+    if (spares(game, p, big)) { p.nextThink = game.time + 5 + r() * 10; return; }
     game.launchAttack(p, big.id, p.troops * (0.2 + r() * 0.2));
     return;
   }
@@ -360,8 +375,8 @@ function chaosThink(game, p, T) {
     const sore = near.filter(q => game.grudge(p, q.id) > 0.1 * game.capOf(p));
     const who = sore.length && r() < 0.5 ? sore : near;
     const hitShare = T.hitShare[0] + (share - 0.1) / 0.7 * (T.hitShare[1] - T.hitShare[0]);
-    game.launchAttack(p, who[Math.floor(r() * who.length)].id, p.troops * hitShare);
-    return;
+    const q = who[Math.floor(r() * who.length)];
+    if (!spares(game, p, q)) { game.launchAttack(p, q.id, p.troops * hitShare); return; }
   }
   if (game.touches(p.id, NEUTRAL)) { game.launchAttack(p, NEUTRAL, p.troops * share); return; }
   if (r() < 0.3) tryBoat(game, p, share, share);
@@ -412,7 +427,7 @@ function patientThink(game, p, E) {
   const choose = (targets, relaxed) => {
     const out = [];
     for (const q of targets) {
-      if ((p.cool && p.cool[q.id]) > game.time || busy(q.id)) continue;
+      if ((p.cool && p.cool[q.id]) > game.time || busy(q.id) || spares(game, p, q)) continue;
       let best = null;
       const tile = E.exact ? frontCost(game, p, q) : null;
       let fuzz = 1 + E.noise * (game.rand() * 2 - 1);

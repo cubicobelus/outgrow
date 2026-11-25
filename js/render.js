@@ -500,29 +500,35 @@ function drawBuildingIcon(ctx, kind, x, y, size, color, alpha, plain, progress) 
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
+  // Owner shown by the plate's own colour (a solid fill, ringed dark then light so it stands off any
+  // territory, even its owner's); the glyph goes dark on light colours and light on dark ones.
+  const lum = (0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2]) / 255;
   if (!plain) {
     const r = size * 0.62, rim = Math.max(1.5, size * 0.09);
     ctx.shadowColor = 'rgba(0, 0, 0, 0.45)'; ctx.shadowBlur = size * 0.25; ctx.shadowOffsetY = size * 0.06;
-    ctx.fillStyle = 'rgba(16, 22, 31, 0.9)';
+    ctx.fillStyle = col;
     ctx.beginPath(); ctx.roundRect(-r, -r, 2 * r, 2 * r, r * 0.38); ctx.fill();
     ctx.shadowColor = 'transparent';
+    ctx.lineWidth = rim * 2.2; ctx.strokeStyle = 'rgba(12, 16, 24, 0.95)'; ctx.stroke();
     ctx.lineWidth = rim;
-    if (progress === undefined) { ctx.strokeStyle = col; ctx.stroke(); }
+    if (progress === undefined) { ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'; ctx.stroke(); }
     else {
+      // Still going up: the plate is shaded and a white rim fills clockwise.
+      ctx.fillStyle = 'rgba(12, 16, 24, 0.45)'; ctx.fill();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)'; ctx.stroke();
       // The rim path starts at the top-left corner's end; trace it from the top middle with a dash.
       const side = 2 * r, per = 4 * side - (8 - 2 * Math.PI) * r * 0.38;
       ctx.beginPath(); ctx.moveTo(0, -r);
       ctx.roundRect(-r, -r, 2 * r, 2 * r, r * 0.38);
       ctx.setLineDash([per * progress, per]); ctx.lineDashOffset = -r + r * 0.38;
-      ctx.strokeStyle = col; ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.setLineDash([]);
     }
   }
   const gs = plain ? size : size * 0.84;
   ctx.scale(gs / 24, gs / 24);
   ctx.translate(-12, -12);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const fill = plain ? col : '#f3f1ea';
+  const fill = plain ? col : lum > 0.62 ? '#10161f' : '#f6f4ee';
   if (ic.fill) {
     ctx.fillStyle = fill;
     if (plain) { ctx.strokeStyle = '#10161f'; ctx.lineWidth = 2; ctx.stroke(pa.d); }
