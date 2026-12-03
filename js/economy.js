@@ -72,9 +72,9 @@ const ECON = {
   oreGap: 12,          // ore spots are at least this many tiles apart
   // Relations (see notes/relations-design.md). Standing between two players runs -100..100; with relations false it never moves.
   relations: true,     // master switch for standing, friend trade and bots sparing friends
-  relQuiet: 30,        // seconds without troops sent between two neighbours before their standing starts to grow
-  relPeace: 0.4,       // standing gained per second on a quiet shared border (half of this below 0)
-  relHit: 25,          // standing lost when one side opens an attack on the other
+  relQuiet: 15,        // seconds without troops sent between two neighbours before their standing starts to grow
+  relPeace: 1,       // standing gained per second on a quiet shared border (half of this below 0)
+  relHit: 15,          // standing lost when one side opens an attack on the other
   relFight: 1,         // standing lost per second while an attack between them runs
   relTrade: 1,         // gold per second for each Friendly neighbour...
   relTradeMax: 3,      // ...counting at most this many

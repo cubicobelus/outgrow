@@ -79,9 +79,11 @@ const BOT_LINEUP = ['easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'hard'
 // touch (Ethan: "even if it's 5-10%"); Expert plays it straight. Only the human is ever spared, so
 // bot-only games (sims) are unchanged.
 const MERCY = { spare: { easy: 0.5, medium: 0.35, hard: 0.1 }, pile: { easy: 2, medium: 2, hard: 3 } };
-// Relations: a bot leaves a player it stands well with alone, with chance standing/100 * CALM (Expert
-// is the most opportunistic). A nearly dead player (under RELFINISH tiles) is never spared.
-const CALM = { easy: 0.6, medium: 0.6, hard: 0.5, expert: 0.4 };
+// Relations: a bot opens no attack on a player whose standing with it is at least CALM[level] (Easy and
+// Medium leave Friendly players alone, Hard from 55, Expert only Close ones: the most opportunistic).
+// A per-decision coin flip did not protect anyone (the bot re-picked the same target seconds later; sims
+// 2026-12-03). A nearly dead player (under RELFINISH tiles) is never spared.
+const CALM = { easy: 40, medium: 40, hard: 55, expert: 75 };
 const RELFINISH = 30;
 function spares(game, p, q) {
   if (!q) return false;
@@ -92,7 +94,7 @@ function spares(game, p, q) {
   }
   if (!game.rules.relations || q.tiles < RELFINISH) return false;
   const s = game.standing(p.id, q.id);
-  return s > 0 && game.rand() < (s / 100) * (CALM[p.botType] || 0);
+  return s >= (CALM[p.botType] || Infinity);
 }
 
 // Sore: a player we hold a grudge against, or are Hostile with after a hit.

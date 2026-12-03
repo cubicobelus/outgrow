@@ -521,31 +521,31 @@ const RH = `
 `;
 run(bctx, RH);
 check('relations: a quiet shared border gains about relPeace per second', () => {
-  const r = run(bctx, `(function () { const g = rduel(); steps(g, 60); return g.standing(0, 1); })()`);
-  assert(r > 22 && r < 26.5, 'standing after 60 s was ' + r.toFixed(2) + ', expected about 24');
+  const [r, want] = run(bctx, `(function () { const g = rduel(); steps(g, 60); return [g.standing(0, 1), 60 * g.rules.relPeace]; })()`);
+  assert(Math.abs(r - want) < 0.1 * want + 1, 'standing after 60 s was ' + r.toFixed(2) + ', expected about ' + want);
   assert(run(bctx, `(function () { const g = rduel(); steps(g, 10); return g.standing(1, 0) === g.standing(0, 1) && g.standing(0, 0) === 0; })()`), 'standing not symmetric');
   return r.toFixed(1) + ' after 60 s';
 });
 check('relations: an attack costs relHit and the pair gains nothing for relQuiet seconds', () => {
   const r = run(bctx, `(function () {
     const g = rduel(); g.launchAttack(g.players[0], 1, 300);
-    const s0 = g.standing(0, 1), hit = g.lastHit(1, 0), t0 = g.time;
-    g.attacks = []; steps(g, 25); const s1 = g.standing(0, 1);
+    const s0 = g.standing(0, 1), hit = g.lastHit(1, 0), t0 = g.time, Q = g.rules.relQuiet;
+    g.attacks = []; steps(g, Q - 5); const s1 = g.standing(0, 1);
     steps(g, 20); const s2 = g.standing(0, 1);
-    return { s0, s1, s2, hit, t0 };
+    return { s0, s1, s2, hit, t0, H: g.rules.relHit };
   })()`);
-  assert(Math.abs(r.s0 + 25) < 1e-6, 'standing right after the attack ' + r.s0);
+  assert(Math.abs(r.s0 + r.H) < 1e-6, 'standing right after the attack ' + r.s0);
   assert(r.hit === r.t0, 'lastHit not recorded');
-  assert(Math.abs(r.s1 + 25) < 1e-6, 'standing moved during the quiet time: ' + r.s1);
+  assert(Math.abs(r.s1 + r.H) < 1e-6, 'standing moved during the quiet time: ' + r.s1);
   assert(r.s2 > r.s1, 'no gain after the quiet time');
   return 'hit ' + r.s0 + ', after 25 s ' + r.s1.toFixed(2) + ', after 45 s ' + r.s2.toFixed(2);
 });
 check('relations: below 0 standing climbs at half speed', () => {
   const r = run(bctx, `(function () {
     const a = rduel(), b = rduel(); a.addStanding(0, 1, -40); b.addStanding(0, 1, 10);
-    steps(a, 20); steps(b, 20); return [a.standing(0, 1) + 40, b.standing(0, 1) - 10];
+    steps(a, 20); steps(b, 20); return [a.standing(0, 1) + 40, b.standing(0, 1) - 10, 20 * a.rules.relPeace];
   })()`);
-  assert(r[0] > 3.6 && r[0] < 4.4 && r[1] > 7.6 && r[1] < 8.4, 'gains ' + r.map(v => v.toFixed(2)) + ', expected about 4 and 8');
+  assert(r[2] > 2 && Math.abs(r[0] - r[2] / 2) < 0.1 * r[2] && Math.abs(r[1] - r[2]) < 0.1 * r[2], 'gains ' + r.map(v => v.toFixed(2)) + ', expected about half and full');
   return 'gains ' + r.map(v => v.toFixed(1)).join(' and ') + ' over 20 s';
 });
 check('relations: standing stays within -100 and 100', () => {
@@ -578,18 +578,19 @@ check('relations: with relations false standing never moves', () => {
   assert(r[0] === 0 && r[1] === 0, 'standing ' + r[0] + ' trade ' + r[1]);
   return 'standing 0, last hit still tracked: ' + r[2];
 });
-check('relations: a bot spares a friend more often than a neutral, but never a nearly dead one', () => {
+check('relations: a bot spares a player at or above its CALM standing, never a neutral or a nearly dead one', () => {
   const r = run(bctx, `(function () {
     const g = rtrio({}), p = g.players[1], q = g.players[2], count = () => { let n = 0; for (let i = 0; i < 2000; i++) if (spares(g, p, q)) n++; return n; };
     p.botType = 'medium'; const zero = count();
-    g.addStanding(1, 2, 80); const friend = count();
+    g.addStanding(1, 2, CALM.medium - 1); const below = count();
+    g.addStanding(1, 2, 1); const friend = count();
     q.tiles = 10; const dying = count();
-    return { zero, friend, dying };
+    return { zero, below, friend, dying };
   })()`);
-  assert(r.zero === 0, 'neutral spared ' + r.zero);
-  assert(r.friend > 800 && r.friend < 1100, 'friend spared ' + r.friend + ' of 2000, expected about 960');
+  assert(r.zero === 0 && r.below === 0, 'spared below CALM: ' + r.zero + ', ' + r.below);
+  assert(r.friend === 2000, 'friend at CALM spared ' + r.friend + ' of 2000');
   assert(r.dying === 0, 'a nearly dead player was spared');
-  return 'of 2000: neutral ' + r.zero + ', friend ' + r.friend + ', nearly dead ' + r.dying;
+  return 'of 2000: neutral ' + r.zero + ', below ' + r.below + ', friend ' + r.friend + ', nearly dead ' + r.dying;
 });
 check('relations: bots open fewer attacks on a friend over whole games', () => {
   const r = run(bctx, `(function () {
