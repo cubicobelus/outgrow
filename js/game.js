@@ -30,6 +30,7 @@ class Game {
     this.sampleEvery = 20; this.ticks = 0;
     this.dirty = new Set();
     this.time = 0;
+    this.relNext = 0;               // game time of the next once-a-second relations pass
     this.phase = 'start';
     this.startLeft = this.rules.spawnTime;
     this.landTiles = 0;
@@ -62,7 +63,94 @@ class Game {
       gold: 0, goldRate: 0, built: {}, // gold, last tick's gold per second, copies bought this match per kind
     };
     this.players.push(p);
+    this.growRelations();
     return p;
+  }
+
+  // ---- Relations: standing between every pair, -100..100, the same both ways -------------------
+  growRelations() {
+    const n = this.players.length, old = this.rel, oldN = old ? Math.round(Math.sqrt(old.length)) : 0;
+    const rel = new Float32Array(n * n), hit = new Float64Array(n * n).fill(-1e9);
+    for (let a = 0; a < oldN; a++) for (let b = 0; b < oldN; b++) { rel[a * n + b] = old[a * oldN + b]; hit[a * n + b] = this.hitAt[a * oldN + b]; }
+    this.rel = rel; this.hitAt = hit; this.relN = n;
+  }
+
+  standing(a, b) { return a === b || a < 0 || b < 0 || a >= this.relN || b >= this.relN ? 0 : this.rel[a * this.relN + b]; }
+
+  addStanding(a, b, d) {
+    if (a === b || a < 0 || b < 0 || a >= this.relN || b >= this.relN) return;
+    const n = this.relN, v = Math.max(-100, Math.min(100, this.rel[a * n + b] + d));
+    this.rel[a * n + b] = v; this.rel[b * n + a] = v;
+  }
+
+  relLabel(s) {
+    const R = this.rules;
+    return s <= R.relWar ? 'War' : s < 0 ? 'Hostile' : s >= R.relClose ? 'Close' : s >= R.relFriend ? 'Friendly' : 'Neutral';
+  }
+
+  // Game time troops were last sent between a and b, either way (a very negative number if never).
+  lastHit(a, b) { return a === b || a < 0 || b < 0 || a >= this.relN || b >= this.relN ? -1e9 : this.hitAt[a * this.relN + b]; }
+
+  // Called when `from` sends troops at player `to`. A fresh attack costs relHit; more troops into
+  // a fight already running between them do not cost again (the per-second relFight covers that).
+  noteSend(from, to, fresh) {
+    if (to === NEUTRAL || to === from) return;
+    const n = this.relN;
+    this.hitAt[from * n + to] = this.time; this.hitAt[to * n + from] = this.time;
+    if (this.rules.relations && fresh) this.addStanding(from, to, -this.rules.relHit);
+  }
+
+  sendingAt(from, to) {
+    return this.attacks.some(a => a.attacker === from && a.target === to) || this.boats.some(b => b.owner === from && b.target === to);
+  }
+
+  // Once a second: peace on quiet shared borders, the cost of running fights, friend trade.
+  stepRelations() {
+    const R = this.rules, n = this.relN, w = this.w, owner = this.owner;
+    const fight = new Set();
+    for (const a of this.attacks) if (a.target !== NEUTRAL) fight.add(a.attacker * n + a.target);
+    for (const b of this.boats) if (b.target !== NEUTRAL) fight.add(b.owner * n + b.target);
+    for (const p of this.players) {
+      p.tradeGold = 0;
+      if (!p.alive || !p.spawned) continue;
+      const seen = new Set(), id = p.id;
+      for (const t of p.border) {
+        const x = t % w;
+        let o;
+        if (x > 0 && (o = owner[t - 1]) !== NEUTRAL && o !== id) seen.add(o);
+        if (x < w - 1 && (o = owner[t + 1]) !== NEUTRAL && o !== id) seen.add(o);
+        if (t >= w && (o = owner[t - w]) !== NEUTRAL && o !== id) seen.add(o);
+        if ((o = owner[t + w]) !== undefined && o !== NEUTRAL && o !== id) seen.add(o);
+      }
+      p.nbrs = seen;
+    }
+    for (const p of this.players) {
+      if (!p.alive || !p.spawned) continue;
+      let friends = 0;
+      for (const o of p.nbrs) {
+        const q = this.players[o];
+        if (!q.alive) continue;
+        const s = this.rel[p.id * n + o];
+        if (s >= R.relFriend) friends++;
+        if (p.id > o && q.nbrs && q.nbrs.has(p.id)) continue; // a pair seen from both sides is handled once, from the lower id
+        this.relPair(p.id, o, fight);
+      }
+      p.tradeGold = R.relTrade * Math.min(friends, R.relTradeMax);
+    }
+    const done = new Set();
+    for (const k of fight) {
+      const a = Math.floor(k / n), b = k % n, u = Math.min(a, b) * n + Math.max(a, b);
+      if (done.has(u)) continue;
+      done.add(u);
+      if (this.players[a].alive && this.players[b].alive) this.addStanding(a, b, -R.relFight);
+    }
+  }
+
+  relPair(a, b, fight) {
+    const n = this.relN, R = this.rules;
+    if (fight.has(a * n + b) || fight.has(b * n + a)) return;
+    if (this.time - this.hitAt[a * n + b] < R.relQuiet) return;
+    this.addStanding(a, b, this.rel[a * n + b] < 0 ? R.relPeace / 2 : R.relPeace);
   }
 
   neighbors(i) {
@@ -119,6 +207,8 @@ class Game {
     this.feed.push({ victim: p.name, killer: by !== undefined && by !== NEUTRAL ? this.players[by].name : null, time: this.time });
     if (this.feed.length > 20) this.feed.shift();
     this.boats = this.boats.filter(b => b.owner !== p.id);
+    for (let o = 0; o < this.relN; o++) { this.rel[p.id * this.relN + o] = 0; this.rel[o * this.relN + p.id] = 0; }
+    p.tradeGold = 0;
     p.troops = 0;
     this.attacks = this.attacks.filter(a => a.attacker !== p.id);
   }
@@ -287,6 +377,7 @@ class Game {
       const counter = this.attacks.find(a => a.attacker === target && a.target === p.id);
       if (!joins && !(counter && troops <= counter.troops)) return false;
     }
+    if (target !== NEUTRAL) this.noteSend(p.id, target, !this.sendingAt(p.id, target));
     p.troops -= troops;
     // The target remembers who sent troops at it (a grudge that fades with a 2 minute half-life).
     if (target !== NEUTRAL) {
@@ -493,6 +584,7 @@ class Game {
     const path = [];
     for (let t = best[0]; t !== -1; t = prev[t]) path.push(t);
     path.reverse();
+    if (target !== NEUTRAL) this.noteSend(p.id, target, !this.sendingAt(p.id, target));
     p.troops -= troops;
     this.boats.push({ owner: p.id, target, troops, path, pos: 0, land: best[1] });
     return true;
@@ -550,6 +642,7 @@ class Game {
     }
     this.attacks = keep;
     this.stepBoats();
+    if (this.rules.relations && this.time >= this.relNext - 1e-9) { this.relNext = this.time + 1; this.stepRelations(); }
     if (this.rules.buildings) { this.stepBuildings(); this.stepShips(); }
     for (const p of this.players) if (p.tiles > p.peak) p.peak = p.tiles;
     if (this.ticks++ % this.sampleEvery === 0) this.record();
@@ -591,6 +684,7 @@ class Game {
 
   goldRateOf(p) {
     let r = this.rules.goldBase + this.rules.goldPerTile * Math.pow(p.tiles, this.rules.goldExp);
+    if (this.rules.relations && p.tradeGold) r += p.tradeGold;
     for (const b of this.buildings) if (b.done && b.owner === p.id) {
       if (b.kind === 'city') r += this.rules.cityGold; else if (b.kind === 'mine') r += this.rules.mineGold;
       else if (b.kind === 'port') r += this.rules.portGold + this.rules.portTrade * this.tradePartners(b);

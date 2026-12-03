@@ -79,11 +79,25 @@ const BOT_LINEUP = ['easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'hard'
 // touch (Ethan: "even if it's 5-10%"); Expert plays it straight. Only the human is ever spared, so
 // bot-only games (sims) are unchanged.
 const MERCY = { spare: { easy: 0.5, medium: 0.35, hard: 0.1 }, pile: { easy: 2, medium: 2, hard: 3 } };
+// Relations: a bot leaves a player it stands well with alone, with chance standing/100 * CALM (Expert
+// is the most opportunistic). A nearly dead player (under RELFINISH tiles) is never spared.
+const CALM = { easy: 0.6, medium: 0.6, hard: 0.5, expert: 0.4 };
+const RELFINISH = 30;
 function spares(game, p, q) {
-  if (!q || q !== game.human || !(p.botType in MERCY.spare)) return false;
-  const on = new Set(game.attacks.filter(a => a.target === q.id && a.attacker !== p.id).map(a => a.attacker));
-  for (const b of game.boats) if (b.target === q.id && b.owner !== p.id) on.add(b.owner);
-  return on.size >= MERCY.pile[p.botType] || game.rand() < MERCY.spare[p.botType];
+  if (!q) return false;
+  if (q === game.human && p.botType in MERCY.spare) {
+    const on = new Set(game.attacks.filter(a => a.target === q.id && a.attacker !== p.id).map(a => a.attacker));
+    for (const b of game.boats) if (b.target === q.id && b.owner !== p.id) on.add(b.owner);
+    if (on.size >= MERCY.pile[p.botType] || game.rand() < MERCY.spare[p.botType]) return true;
+  }
+  if (!game.rules.relations || q.tiles < RELFINISH) return false;
+  const s = game.standing(p.id, q.id);
+  return s > 0 && game.rand() < (s / 100) * (CALM[p.botType] || 0);
+}
+
+// Sore: a player we hold a grudge against, or are Hostile with after a hit.
+function sore(game, p, q, cap) {
+  return game.grudge(p, q.id) > 0.1 * cap || (game.rules.relations && game.standing(p.id, q.id) <= -game.rules.relHit);
 }
 
 const AVG_TERRAIN = 1.3; // rough average terrain multiplier, for estimates only
@@ -338,9 +352,9 @@ function botThink(game, p) {
     target = T.pick === 'random' ? near[Math.floor(game.rand() * near.length)]
       : near.reduce((a, b) => (density(b) < density(a) ? b : a));
     // A neighbour that sent troops at us lately is the likelier target.
-    const sore = near.filter(q => game.grudge(p, q.id) > 0.1 * cap);
-    if (sore.length && game.rand() < 0.5) target = sore[Math.floor(game.rand() * sore.length)];
-    if (spares(game, p, target)) target = near.filter(q => q !== game.human).reduce((a, b) => (!a || density(b) < density(a) ? b : a), null);
+    const sores = near.filter(q => sore(game, p, q, cap));
+    if (sores.length && game.rand() < 0.5) target = sores[Math.floor(game.rand() * sores.length)];
+    if (spares(game, p, target)) target = near.filter(q => q !== game.human && game.standing(p.id, q.id) <= 0).reduce((a, b) => (!a || density(b) < density(a) ? b : a), null);
   }
   const open = game.touches(p.id, NEUTRAL);
   if (open && p.troops >= P.trigger * cap && !(target && game.rand() < P.aggression)) {
@@ -379,8 +393,8 @@ function chaosThink(game, p, T) {
   const share = 0.1 + r() * 0.7;
   const near = neighbourIds(game, p);
   if (near.length && r() < T.hit) {
-    const sore = near.filter(q => game.grudge(p, q.id) > 0.1 * game.capOf(p));
-    const who = sore.length && r() < 0.5 ? sore : near;
+    const cap = game.capOf(p), sores = near.filter(q => sore(game, p, q, cap));
+    const who = sores.length && r() < 0.5 ? sores : near;
     const hitShare = T.hitShare[0] + (share - 0.1) / 0.7 * (T.hitShare[1] - T.hitShare[0]);
     const q = who[Math.floor(r() * who.length)];
     if (!spares(game, p, q)) { game.launchAttack(p, q.id, p.troops * hitShare); return; }
@@ -405,7 +419,7 @@ function patientThink(game, p, E) {
   // Snipe: a neighbour that just emptied itself is nearly as cheap as open land.
   for (const q of near) {
     const cost = estCost(game, p, q);
-    if (busy(q.id) || cost > E.snipe * openCost) continue;
+    if (busy(q.id) || cost > E.snipe * openCost || spares(game, p, q)) continue;
     const need = wipeCost(game, p, q) * 1.2, send = Math.min(p.troops - guard, need);
     // A snipe that does not finish the target must be worth the growth the troops would have produced.
     const lost = E.horizon ? Math.max(0, growthPerSec(p.troops, cap) - growthPerSec(p.troops - send, cap)) * E.horizon : 0;
@@ -449,7 +463,7 @@ function patientThink(game, p, E) {
         if (!relaxed && !pl.wipes && !small && lostGrowth(pl.send) / (tile || estCost(game, p, q)) > pl.gain * E.netMin) continue;
         if (pl.safe < E.safety * L.safety * (relaxed ? 0.6 : 1 + E.patience * deficit) || (pl.gain < E.minGain && !pl.wipes && !relaxed && q.tiles > E.cleanup * game.landTiles)) continue;
         // Land gained, doubled for a wipe-out, and more for hitting a rival that is a real contender.
-        const score = pl.gain * (pl.wipes ? 2 : 1) * (1 + E.rival * q.tiles / top) * (1 + E.grudge * Math.min(1, game.grudge(p, q.id) / (0.25 * cap))) * fuzz;
+        const score = pl.gain * (pl.wipes ? 2 : 1) * (1 + E.rival * q.tiles / top) * (1 + E.grudge * Math.min(1, game.grudge(p, q.id) / (0.25 * cap))) * (game.rules.relations ? 1 + 0.3 * Math.max(0, -game.standing(p.id, q.id)) / 100 : 1) * fuzz;
         if (!best || score > best.score) best = { q, score, send: pl.send, wipes: pl.wipes };
       }
       if (best) out.push(best);

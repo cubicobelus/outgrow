@@ -70,6 +70,17 @@ const ECON = {
   shipReach: 2,        // a ship damages a boat within this many tiles
   orePerLand: 450,     // one ore spot per this many land tiles (hills and mountains only)
   oreGap: 12,          // ore spots are at least this many tiles apart
+  // Relations (see notes/relations-design.md). Standing between two players runs -100..100; with relations false it never moves.
+  relations: true,     // master switch for standing, friend trade and bots sparing friends
+  relQuiet: 30,        // seconds without troops sent between two neighbours before their standing starts to grow
+  relPeace: 0.4,       // standing gained per second on a quiet shared border (half of this below 0)
+  relHit: 25,          // standing lost when one side opens an attack on the other
+  relFight: 1,         // standing lost per second while an attack between them runs
+  relTrade: 1,         // gold per second for each Friendly neighbour...
+  relTradeMax: 3,      // ...counting at most this many
+  relFriend: 40,       // standing of Friendly (friends trade and bots spare them)
+  relClose: 75,        // standing of Close
+  relWar: -50,         // standing of War or worse
 };
 
 // Terrain ids index this table. Water cannot be taken. mult raises the cost of a tile and
