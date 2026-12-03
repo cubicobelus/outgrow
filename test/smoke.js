@@ -504,6 +504,113 @@ check('bot buildings: Easy builds fewer buildings than Expert over the same game
   return 'easy ' + e.toFixed(1) + ' < expert ' + x.toFixed(1);
 });
 
+// ---- Relations. A crafted game on a flat block: human (0) and passive bot 1 with touching discs, bot 2 optional on the other side.
+const RH = `
+  function rduel(over, third) {
+    const g = mkb(over), [cx, cy] = block(g);
+    disc(g, g.players[0], cx - 5, cy, 5); disc(g, g.players[1], cx + 6, cy, 5);
+    if (third) { g.setOwner(T(g, cx - 5, cy), 0); }
+    g.players[0].troops = 5000; g.players[1].troops = 5000;
+    return g;
+  }
+  function rtrio(over) {
+    const g = mkb(over), [cx, cy] = block(g);
+    disc(g, g.players[0], cx, cy, 3); disc(g, g.players[1], cx - 8, cy, 4); disc(g, g.players[2], cx + 8, cy, 4);
+    return g;
+  }
+`;
+run(bctx, RH);
+check('relations: a quiet shared border gains about relPeace per second', () => {
+  const r = run(bctx, `(function () { const g = rduel(); steps(g, 60); return g.standing(0, 1); })()`);
+  assert(r > 22 && r < 26.5, 'standing after 60 s was ' + r.toFixed(2) + ', expected about 24');
+  assert(run(bctx, `(function () { const g = rduel(); steps(g, 10); return g.standing(1, 0) === g.standing(0, 1) && g.standing(0, 0) === 0; })()`), 'standing not symmetric');
+  return r.toFixed(1) + ' after 60 s';
+});
+check('relations: an attack costs relHit and the pair gains nothing for relQuiet seconds', () => {
+  const r = run(bctx, `(function () {
+    const g = rduel(); g.launchAttack(g.players[0], 1, 300);
+    const s0 = g.standing(0, 1), hit = g.lastHit(1, 0), t0 = g.time;
+    g.attacks = []; steps(g, 25); const s1 = g.standing(0, 1);
+    steps(g, 20); const s2 = g.standing(0, 1);
+    return { s0, s1, s2, hit, t0 };
+  })()`);
+  assert(Math.abs(r.s0 + 25) < 1e-6, 'standing right after the attack ' + r.s0);
+  assert(r.hit === r.t0, 'lastHit not recorded');
+  assert(Math.abs(r.s1 + 25) < 1e-6, 'standing moved during the quiet time: ' + r.s1);
+  assert(r.s2 > r.s1, 'no gain after the quiet time');
+  return 'hit ' + r.s0 + ', after 25 s ' + r.s1.toFixed(2) + ', after 45 s ' + r.s2.toFixed(2);
+});
+check('relations: below 0 standing climbs at half speed', () => {
+  const r = run(bctx, `(function () {
+    const a = rduel(), b = rduel(); a.addStanding(0, 1, -40); b.addStanding(0, 1, 10);
+    steps(a, 20); steps(b, 20); return [a.standing(0, 1) + 40, b.standing(0, 1) - 10];
+  })()`);
+  assert(r[0] > 3.6 && r[0] < 4.4 && r[1] > 7.6 && r[1] < 8.4, 'gains ' + r.map(v => v.toFixed(2)) + ', expected about 4 and 8');
+  return 'gains ' + r.map(v => v.toFixed(1)).join(' and ') + ' over 20 s';
+});
+check('relations: standing stays within -100 and 100', () => {
+  const r = run(bctx, `(function () {
+    const g = rduel(); g.addStanding(0, 1, 95); steps(g, 30); const hi = g.standing(0, 1);
+    g.addStanding(0, 1, -500); const lo = g.standing(0, 1);
+    for (let i = 0; i < 5; i++) { g.attacks = []; g.launchAttack(g.players[0], 1, 100); g.launchAttack(g.players[1], 0, 100); steps(g, 5); }
+    return [hi, lo, g.standing(0, 1)];
+  })()`);
+  assert(r[0] === 100 && r[1] === -100 && r[2] >= -100, 'values ' + r);
+  return r.join(' ');
+});
+check('relations: a Friendly neighbour pays relTrade gold per second, capped at relTradeMax', () => {
+  const r = run(bctx, `(function () {
+    const rate = (over, f1, f2) => { const g = rtrio(over); g.addStanding(0, 1, f1); g.addStanding(0, 2, f2); g.relNext = 0; steps(g, 2); return g.players[0].goldRate; };
+    return { none: rate({}, 0, 0), one: rate({}, 50, 0), two: rate({}, 50, 80), capped: rate({ relTradeMax: 1 }, 50, 80), off: rate({ relations: false }, 50, 80), weak: rate({}, 30, 30) };
+  })()`);
+  assert(Math.abs(r.one - r.none - 1) < 0.05, 'one friend adds ' + (r.one - r.none));
+  assert(Math.abs(r.two - r.none - 2) < 0.05, 'two friends add ' + (r.two - r.none));
+  assert(Math.abs(r.capped - r.none - 1) < 0.05, 'cap of 1 adds ' + (r.capped - r.none));
+  assert(Math.abs(r.off - r.none) < 0.05, 'relations off still trades');
+  assert(Math.abs(r.weak - r.none) < 0.05, 'standing below relFriend trades');
+  return 'none ' + r.none.toFixed(2) + ', one +1, two +2, cap 1 +1';
+});
+check('relations: with relations false standing never moves', () => {
+  const r = run(bctx, `(function () {
+    const g = rduel({ relations: false }); g.launchAttack(g.players[0], 1, 300); steps(g, 60);
+    return [g.standing(0, 1), g.players[0].tradeGold || 0, g.lastHit(0, 1) > 0];
+  })()`);
+  assert(r[0] === 0 && r[1] === 0, 'standing ' + r[0] + ' trade ' + r[1]);
+  return 'standing 0, last hit still tracked: ' + r[2];
+});
+check('relations: a bot spares a friend more often than a neutral, but never a nearly dead one', () => {
+  const r = run(bctx, `(function () {
+    const g = rtrio({}), p = g.players[1], q = g.players[2], count = () => { let n = 0; for (let i = 0; i < 2000; i++) if (spares(g, p, q)) n++; return n; };
+    p.botType = 'medium'; const zero = count();
+    g.addStanding(1, 2, 80); const friend = count();
+    q.tiles = 10; const dying = count();
+    return { zero, friend, dying };
+  })()`);
+  assert(r.zero === 0, 'neutral spared ' + r.zero);
+  assert(r.friend > 800 && r.friend < 1100, 'friend spared ' + r.friend + ' of 2000, expected about 960');
+  assert(r.dying === 0, 'a nearly dead player was spared');
+  return 'of 2000: neutral ' + r.zero + ', friend ' + r.friend + ', nearly dead ' + r.dying;
+});
+check('relations: bots open fewer attacks on a friend over whole games', () => {
+  const r = run(bctx, `(function () {
+    function hits(friend) {
+      let n = 0;
+      for (let seed = 1; seed <= 5; seed++) {
+        const g = botGame(generateMap(160, 100, 500 + seed), 500 + seed);
+        const orig = g.launchAttack.bind(g);
+        g.launchAttack = (p, t, tr, aim) => { if (t !== NEUTRAL && !g.sendingAt(p.id, t)) n++; return orig(p, t, tr, aim); };
+        playStart(g);
+        const keep = () => { if (friend) for (let a = 1; a < g.players.length; a++) for (let b = a + 1; b < g.players.length; b++) if (g.standing(a, b) < 100) g.addStanding(a, b, 100); };
+        for (let t = 0; t < 40; t++) { keep(); steps(g, 1); }
+      }
+      return n;
+    }
+    return { plain: hits(false), friends: hits(true) };
+  })()`);
+  assert(r.friends < r.plain * 0.8, 'attacks with friends ' + r.friends + ' vs ' + r.plain);
+  return 'fresh player attacks: ' + r.plain + ' without friendship, ' + r.friends + ' with';
+});
+
 const ok = results.filter(Boolean).length;
 console.log(ok + '/' + results.length + ' passed');
 process.exit(ok === results.length ? 0 : 1);
