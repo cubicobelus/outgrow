@@ -425,7 +425,8 @@ window.addEventListener('keydown', e => {
   else if (e.key.startsWith('Arrow')) {
     renderer.panBy(e.key === 'ArrowLeft' ? 80 : e.key === 'ArrowRight' ? -80 : 0, e.key === 'ArrowUp' ? 80 : e.key === 'ArrowDown' ? -80 : 0);
     e.preventDefault();
-  } else if (BUILD_KEYS[e.key.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  } else if (e.key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey && !e.altKey) setRelOpen(!relOpen);
+  else if (BUILD_KEYS[e.key.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (!paused && !ended) setArmed(BUILD_KEYS[e.key.toLowerCase()]);
   } else if (e.key >= '1' && e.key <= '5') setShare(SHARES[+e.key - 1]);
   else if (e.key === ' ' && !ended) { paused = !paused; e.preventDefault(); }
@@ -469,6 +470,7 @@ el('statsReset').addEventListener('click', () => {
 });
 el('howBack').addEventListener('click', () => showScreen(howFrom));
 el('pauseBtn').addEventListener('click', () => setPaused(true));
+el('relBtn').addEventListener('click', () => setRelOpen(!relOpen));
 el('pauseToggle').addEventListener('click', () => { if (!ended) paused = !paused; });
 el('resume').addEventListener('click', () => setPaused(false));
 el('restart').addEventListener('click', startMatch);
@@ -519,11 +521,36 @@ function updateHud() {
     `<div style="opacity:${Math.min(1, (8 - (game.time - f.time)) / 2).toFixed(2)}"><b>${f.victim}</b> was taken out${f.killer ? ` by ${f.killer}` : ''}</div>`).join('');
   // Top 8 by land with their rank; the human's own row is added below when outside the top 8.
   const alive = game.players.filter(p => p.alive && p.spawned).sort((a, b) => b.tiles - a.tiles);
-  const row = (p, r) => `<tr${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}</td>` +
+  const mark = p => {
+    if (p === me || !game.rules.relations) return '';
+    const s = game.standing(me.id, p.id);
+    return s <= game.rules.relWar ? '<span class="rm war" title="At war with you"></span>' : s >= game.rules.relFriend ? '<span class="rm fr" title="Friendly"></span>' : '';
+  };
+  const row = (p, r) => `<tr${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}</td>` +
     `<td>${(p.tiles / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(p.troops)}</td></tr>`;
   const mine = alive.indexOf(me);
   el('board').innerHTML = alive.slice(0, 8).map((p, k) => row(p, k + 1)).join('') +
     (mine >= 8 ? (mine > 8 ? '<tr class="gap"><td></td><td>&middot;&middot;&middot;</td><td></td><td></td></tr>' : '') + row(me, mine + 1) : '');
+}
+
+// ---- Relations panel (key L): living players you border or have a standing with, best first ----
+let relOpen = false, relStamp = 0;
+function setRelOpen(on) { relOpen = on; relStamp = 0; el('rel').hidden = !on; el('relBtn').classList.toggle('on', on); }
+function updateRel() {
+  const R = game.rules, me = game.human, panel = el('rel');
+  if (!R.relations) { panel.hidden = true; return; }
+  panel.hidden = !relOpen;
+  if (!relOpen) return;
+  const list = game.players.filter(p => p !== me && p.alive && p.spawned && ((me.nbrs && me.nbrs.has(p.id)) || Math.abs(game.standing(me.id, p.id)) >= 0.05))
+    .map(p => ({ p, s: game.standing(me.id, p.id) })).sort((a, b) => b.s - a.s);
+  const trading = new Set(list.filter(o => o.s >= R.relFriend && me.nbrs && me.nbrs.has(o.p.id)).slice(0, R.relTradeMax).map(o => o.p.id));
+  const rows = list.map(({ p, s }) => {
+    const w = Math.abs(s) / 2, bar = `<div class="rb"><b></b><i class="${s < 0 ? 'neg' : 'pos'}" style="${s < 0 ? 'right' : 'left'}:50%;width:${w.toFixed(1)}%"></i></div>`;
+    return `<div class="rr"><span class="nm"><span class="dot" style="background:rgb(${p.color})"></span>${p.name}</span>${bar}<span class="rw">${game.relLabel(s)}</span>` +
+      (R.buildings && trading.has(p.id) ? `<span class="nt">+${R.relTrade} gold/s trade</span>` : '') + '</div>';
+  });
+  const html = '<h3>Relations</h3>' + (rows.length ? rows.join('') : '<div class="none">No neighbours yet</div>');
+  if (panel.dataset.html !== html) { panel.dataset.html = html; panel.innerHTML = html; }
 }
 
 // Stats for the player under the mouse (a temporary aid): troops, cap, growth, land, fronts.
@@ -738,7 +765,11 @@ function frame(now) {
   renderer.armed = mode === 'game' ? armed : null;
   renderer.hoverTile = mouse.tile;
   renderer.draw(dt);
-  if (inGame) { updateHud(); updateTip(); } else el('tip').hidden = true;
+  if (inGame) {
+    updateHud(); updateTip();
+    if (now - relStamp > 250) { relStamp = now; updateRel(); }
+    el('relBtn').hidden = !game.rules.relations;
+  } else { el('tip').hidden = true; el('rel').hidden = true; }
   requestAnimationFrame(frame);
 }
 
