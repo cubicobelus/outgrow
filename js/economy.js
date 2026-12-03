@@ -46,6 +46,7 @@ const ECON = {
   priceSiege: 500,     // base price of a Siege camp (800 until 2026-11-25: too dear to count)
   priceGrowth: 1.5,    // each copy of a kind you own makes the next one cost x this
   siegeGrowth: 1.25,   // Siege camps are used up, so their price grows per camp bought this match
+  gapAny: 3,           // minimum tiles between any two buildings, any kind or owner (markers merged when touching)
   gapBarracks: 6,      // minimum tiles between two Barracks (any owner)
   gapCity: 8,          // minimum tiles between two Cities (any owner)
   gapFort: 10,         // minimum tiles between two Forts

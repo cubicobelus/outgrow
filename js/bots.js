@@ -55,8 +55,9 @@
 //   fortAt:      (buildings) build a Fort at the front when the strongest neighbour's army is above this share of ours
 //   buildSiege:  (buildings) build a Siege camp while attacking a fortified or denser player
 //   cityFirst:   (buildings) with fewer cities than this, a City comes before forts and siege camps (3: +7 wins per 160 games, sims 2026-11-23)
-const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25, fortAt: 0.8, buildSiege: true, cityFirst: 3 };
-const HARD =   { think: 1, openTrigger: 0.52, openShare: 0.25, openGuard: 0.35, safety: 0.7, minGain: 10, snipe: 1, lean: 0.2, delay: [0, 3], chip: false, reach: 0, exact: false, noise: 0.5, crowd: 0.7, rival: 0, cleanup: 0.02, attackBias: 0, fronts: 3, grudge: 0.6, capAt: 0.88, reserve: 0.35, patience: 0, chipFrom: 0, minX: 0, horizon: 0, netMin: 0.5, luckTop: 0 };
+//   barracksPer: (buildings) Barracks wanted per City (at least one); Medium uses 1
+const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25, fortAt: 0.8, buildSiege: true, cityFirst: 3, barracksPer: 1 };
+const HARD =   { think: 1, openTrigger: 0.52, openShare: 0.25, openGuard: 0.35, safety: 0.7, minGain: 10, snipe: 1, lean: 0.2, delay: [0, 3], chip: false, reach: 0, exact: false, noise: 0.5, crowd: 0.7, rival: 0, cleanup: 0.02, attackBias: 0, fronts: 3, grudge: 0.6, capAt: 0.88, reserve: 0.35, patience: 0, chipFrom: 0, minX: 0, horizon: 0, netMin: 0.5, luckTop: 0, barracksPer: 1 };
 
 // Seconds between building checks per level.
 const BUILD_EVERY = { easy: 10, medium: 5, hard: 2, expert: 2 };
@@ -238,12 +239,16 @@ function botBuild(game, p) {
   // Remember when an enemy boat last headed for us.
   if (hard || expert) for (const b of game.boats) if (b.target === p.id && b.owner !== p.id) p.boatAt = game.time;
   let cities = 0, ports = 0, barracks = 0, siege = false;
+  const barracksPer = expert ? EXPERT.barracksPer : hard ? HARD.barracksPer : 1;
   for (const b of game.buildings) if (b.owner === p.id) {
     if (b.kind === 'city') cities++; else if (b.kind === 'port') ports++; else if (b.kind === 'barracks') barracks++; else if (b.kind === 'siege') siege = true;
   }
   const reserve = cities < 3 ? game.price(p, 'city') : 0;
   // Saving: below three cities only urgent builds (and Mines, which pay back) dip into the next City's price.
   const afford = (kind, urgent) => p.gold >= game.price(p, kind) + (urgent || kind === 'mine' || kind === 'city' ? 0 : reserve);
+  // Barracks (Medium and up): barracksPer per City (at least one), on an interior tile.
+  const wantBarracks = () => barracks < Math.max(1, Math.round(barracksPer * cities)) && afford('barracks')
+    && tryOn('barracks', sampleTiles(game, p, 16, 2, 10).filter(t => clearance(game, p, t, 6, true) > 6));
   const tryOn = (kind, tiles) => { for (const t of tiles) if (!game.canBuild(p, kind, t) && game.build(p, kind, t)) return true; return false; };
 
   if (easy) {
@@ -295,6 +300,7 @@ function botBuild(game, p) {
     if (foe && foe.troops > X.fortAt * p.troops && afford('fort', true) && tryOn('fort', sampleTiles(game, p, 12, 1, 3, facing(foe)))) return;
     // Port when boats target us, or when we have no land neighbours and rely on boats.
     if (ports < portsWanted() && afford('port') && tryOn('port', coastTiles())) return;
+    if (wantBarracks()) return;
     // City deep inside: the sample furthest from any other land.
     if (afford('city')) {
       const c = sampleTiles(game, p, 16, 3, 12).map(t => [clearance(game, p, t, 10), t]).sort((a, b) => b[0] - a[0]);
@@ -308,8 +314,7 @@ function botBuild(game, p) {
     if (ports < portsWanted() && afford('port') && tryOn('port', coastTiles())) return;
   }
   if (level === 'medium' && !near.length && ports < 1 && cities >= 1 && afford('port') && tryOn('port', coastTiles())) return;
-  // Barracks (Medium and up): one per City (at least one), on an interior tile.
-  if (barracks < Math.max(1, cities) && afford('barracks')) tryOn('barracks', sampleTiles(game, p, 16, 2, 10).filter(t => clearance(game, p, t, 6, true) > 6));
+  if (wantBarracks()) return;
   // City on an interior tile: no enemy-owned land within 6.
   if (afford('city')) tryOn('city', sampleTiles(game, p, 16, 2, 10).filter(t => clearance(game, p, t, 6, true) > 6));
 }

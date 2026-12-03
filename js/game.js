@@ -650,6 +650,9 @@ class Game {
     }
     const gap = R['gap' + kind[0].toUpperCase() + kind.slice(1)];
     if (gap > 0) for (const b of this.buildings) if (b.kind === kind && (b.x - x) ** 2 + (b.y - y) ** 2 < gap * gap) return 'Too close to another ' + kind;
+    // Any two buildings keep gapAny apart, so their markers do not merge at normal zoom.
+    const ga = R.gapAny || 0;
+    if (ga > 0) for (const b of this.buildings) if ((b.x - x) ** 2 + (b.y - y) ** 2 < ga * ga) return 'Too close to another building';
     if (p.gold < this.price(p, kind)) return 'Not enough gold';
     return null;
   }

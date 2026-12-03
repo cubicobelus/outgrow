@@ -374,6 +374,20 @@ check('buildings: a Mine adds 10 gold/s and only goes on ore', () => {
   return r.r0.toFixed(2) + ' -> ' + r.after.toFixed(2) + '/s';
 });
 
+check('buildings: any two buildings keep gapAny tiles apart, whatever their kind', () => {
+  const r = rb(`(function () {
+    const g = mkb(), h = g.players[0], ore = g.ores[0], x = ore % g.w, y = Math.floor(ore / g.w);
+    disc(g, h, x, y, 6); g.time += 30; h.gold = 1e6;
+    const at = (dx, dy) => (y + dy) * g.w + x + dx, ga = g.rules.gapAny;
+    return { ga, city: g.build(h, 'city', at(0, 0)), next: g.canBuild(h, 'barracks', at(1, 0)), diag: g.canBuild(h, 'fort', at(2, 2)),
+      far: g.canBuild(h, 'barracks', at(ga, 0)) };
+  })()`);
+  assert(r.ga >= 2 && r.city, 'setup ' + JSON.stringify(r));
+  assert(r.next === 'Too close to another building' && r.diag === 'Too close to another building', 'close allowed ' + JSON.stringify(r));
+  assert(r.far === null, 'at gapAny refused: ' + r.far);
+  return 'gap ' + r.ga + ' tiles';
+});
+
 check('buildings: a Port adds 4 gold/s plus 1 per other port on its sea', () => {
   const r = rb(`(function () {
     const [g, t] = coast(), h = g.players[0];
@@ -399,7 +413,7 @@ check('buildings: a Port adds 4 gold/s plus 1 per other port on its sea', () => 
 
 check('buildings: City, Mine and Port change owner on capture; a building in progress is lost', () => {
   const r = rb(`(function () {
-    const [g, t] = coast({ gapCity: 1 }), h = g.players[0], ore = g.ores[0];
+    const [g, t] = coast({ gapCity: 1, gapAny: 0 }), h = g.players[0], ore = g.ores[0];
     disc(g, h, ore % g.w, Math.floor(ore / g.w), 2); g.time += 30;
     const city = T(g, t % g.w, Math.floor(t / g.w) + 0);
     const near = g.ores.length ? ore : -1;
