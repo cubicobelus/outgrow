@@ -93,8 +93,13 @@ function spares(game, p, q) {
     if (on.size >= MERCY.pile[p.botType] || game.rand() < MERCY.spare[p.botType]) return true;
   }
   if (!game.rules.relations || q.tiles < RELFINISH) return false;
-  const s = game.standing(p.id, q.id);
-  return s >= (CALM[p.botType] || Infinity);
+  const calm = CALM[p.botType] || Infinity;
+  if (game.standing(p.id, q.id) < calm) return false;
+  // Boxed in by friends (no open land, every land neighbour a friend) with an army near full: nobody would
+  // ever move, so the friendship gives way (sims 2026-12-03: bot games ran 2x longer and stalled without
+  // this; without the army test every boxed-in bot turned on its friends and sparing mostly stopped).
+  if (p.troops >= 0.85 * game.capOf(p) && !game.touches(p.id, NEUTRAL) && neighbourIds(game, p).every(o => game.standing(p.id, o.id) >= calm)) return false;
+  return true;
 }
 
 // Sore: a player we hold a grudge against, or are Hostile with after a hit.
