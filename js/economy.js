@@ -46,6 +46,7 @@ const ECON = {
   priceSiege: 500,     // base price of a Siege camp (800 until 2026-11-25: too dear to count)
   priceGrowth: 1.5,    // each copy of a kind you own makes the next one cost x this
   siegeGrowth: 1.25,   // Siege camps are used up, so their price grows per camp bought this match
+  gapBarracks: 6,      // minimum tiles between two Barracks (any owner)
   gapCity: 8,          // minimum tiles between two Cities (any owner)
   gapFort: 10,         // minimum tiles between two Forts
   gapMine: 0,          // Mines go on ore, which is spread already
@@ -54,6 +55,8 @@ const ECON = {
   siegeNear: 3,        // a Siege camp must be within this many tiles of enemy land
   seaMin: 30,          // water bodies smaller than this many tiles are lakes: no Port, no ship
   buildTime: 5,        // seconds to finish any building
+  priceBarracks: 500,  // gold for the first Barracks
+  barracksRate: 0.003, // each finished Barracks adds this share of the owner's cap in troops per second (never past the cap)
   cityCap: 0.06,       // each finished City raises the owner's troop cap by this share
   fortRadius: 6,       // tiles around a Fort whose owner's land is harder to attack
   fortBoost: 0.6,      // cost x (1 + fortBoost * (1 - distance / fortRadius)) on owned tiles, strongest Fort only
@@ -64,10 +67,6 @@ const ECON = {
   shipSpeed: 16,       // tiles per second
   portDps: 0.02,       // troops per second taken from a boat, as a share of the Port owner's cap
   shipReach: 2,        // a ship damages a boat within this many tiles
-  recruit: true,       // gold can buy troops: Recruit adds recruitShare of the cap (never past it)
-  recruitShare: 0.15,  // share of the cap one Recruit adds
-  priceRecruit: 300,   // gold for the first Recruit
-  recruitGrowth: 1.15, // each Recruit this match makes the next one cost x this
   orePerLand: 450,     // one ore spot per this many land tiles (hills and mountains only)
   oreGap: 12,          // ore spots are at least this many tiles apart
 };

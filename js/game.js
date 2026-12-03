@@ -535,7 +535,11 @@ class Game {
     for (let k = 0; k < n; k++) {
       const p = this.players[(k + off) % n];
       if (!p.alive || !p.spawned) continue;
-      p.troops += growthPerSec(p.troops, this.capOf(p)) * TICK;
+      const cap = this.capOf(p);
+      p.troops += growthPerSec(p.troops, cap) * TICK;
+      let bar = 0;
+      for (const b of this.buildings) if (b.kind === 'barracks' && b.done && b.owner === p.id) bar++;
+      if (bar && p.troops < cap) p.troops = Math.min(cap, p.troops + this.rules.barracksRate * cap * bar * TICK);
       if (p.isBot && !p.passive) botThink(this, p); // passive: the tutorial's rival
     }
     const keep = [], list = this.attacks, m = list.length, offA = m ? Math.floor(this.rand() * m) : 0;
@@ -600,25 +604,6 @@ class Game {
     let n = 0;
     for (const b of this.buildings) if (b.kind === kind && b.owner === p.id) n++;
     return Math.round(base * Math.pow(R.priceGrowth, n));
-  }
-
-  // Recruit: gold straight into troops, recruitShare of the cap at a time, never past the cap.
-  recruitPrice(p) { return Math.round(this.rules.priceRecruit * Math.pow(this.rules.recruitGrowth, p.built.recruit || 0)); }
-  canRecruit(p) {
-    const R = this.rules;
-    if (!R.buildings || !R.recruit) return 'Recruiting is off';
-    if (!p.alive || !p.spawned || this.phase === 'start') return 'Not yet';
-    if (p.troops >= this.capOf(p) * 0.999) return 'Already at your troop cap';
-    if (p.gold < this.recruitPrice(p)) return 'Not enough gold';
-    return null;
-  }
-  recruit(p) {
-    if (this.canRecruit(p)) return false;
-    const cap = this.capOf(p);
-    p.gold -= this.recruitPrice(p);
-    p.built.recruit = (p.built.recruit || 0) + 1;
-    p.troops = Math.min(cap, p.troops + this.rules.recruitShare * cap);
-    return true;
   }
 
   // Water body ids (sea or lake), found once.

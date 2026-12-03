@@ -285,21 +285,24 @@ check('buildings: a finished City raises the cap 6%, a building one does not', (
   return r[3].toFixed(0) + ' -> ' + r[2].toFixed(0);
 });
 
-check('buildings: Recruit adds recruitShare of the cap for gold, never past the cap, and gets dearer', () => {
+check('buildings: Barracks adds troops each second on top of growth, never past the cap', () => {
   const r = rb(`(function () {
-    const g = duel(), h = g.players[0], cap = g.capOf(h), o = {};
-    h.gold = 10000; h.troops = 0.2 * cap;
-    o.ok1 = g.recruit(h); o.t1 = h.troops / cap; o.gold1 = h.gold; o.p2 = g.recruitPrice(h);
-    h.troops = 0.95 * cap; o.ok2 = g.recruit(h); o.t2 = h.troops / cap;
-    o.atCap = g.canRecruit(h); o.ok3 = g.recruit(h);
-    h.troops = 0.1 * cap; h.gold = 10; o.poor = g.canRecruit(h);
-    o.share = g.rules.recruitShare; return o;
+    const a = duel(), b = duel(), h = a.players[0], o = {};
+    o.ok = a.build(h, 'barracks', T(a, a.cx - 6, a.cy)); o.price2 = a.price(h, 'barracks');
+    steps(a, 5.5); steps(b, 5.5);
+    const ca = a.capOf(h), cb = b.capOf(b.players[0]);
+    h.troops = 0.5 * ca; b.players[0].troops = 0.5 * cb;
+    steps(a, 10); steps(b, 10);
+    o.extra = h.troops - b.players[0].troops; o.expect = a.rules.barracksRate * ca * 10; o.rate = a.rules.barracksRate;
+    h.troops = ca - 0.01; steps(a, 5); o.atCap = h.troops / ca;
+    h.troops = 1.5 * ca; steps(a, 2); o.over = h.troops / ca;
+    return o;
   })()`);
-  assert(r.ok1 && Math.abs(r.t1 - 0.2 - r.share) < 1e-9 && r.gold1 === 9700, 'first recruit ' + JSON.stringify(r));
-  assert(r.p2 === 345, 'second price ' + r.p2);
-  assert(r.ok2 && Math.abs(r.t2 - 1) < 1e-9, 'went past the cap: ' + r.t2);
-  assert(r.atCap === 'Already at your troop cap' && !r.ok3 && r.poor === 'Not enough gold', 'reasons ' + r.atCap + ' / ' + r.poor);
-  return '20% -> ' + Math.round(100 * r.t1) + '% of cap for 300, next 345';
+  assert(r.ok && r.price2 === 750, 'build/price ' + JSON.stringify(r));
+  assert(r.extra > 0 && r.extra > 0.5 * r.expect && r.extra < 1.1 * r.expect, 'extra ' + r.extra + ' vs ' + r.expect);
+  assert(r.atCap <= 1 + 1e-9, 'went past the cap: ' + r.atCap);
+  assert(r.over >= 1.5 - 1e-9, 'lowered troops above the cap: ' + r.over);
+  return '+' + r.extra.toFixed(0) + ' troops in 10s over no Barracks';
 });
 check('buildings: a Fort raises attack cost near it, not past the radius, and dies when taken', () => {
   const r = rb(`(function () {

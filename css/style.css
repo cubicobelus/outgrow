@@ -75,7 +75,7 @@ body.in-menu #zoomctl { display: none; }
 #build button .pr { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--gold); font-weight: 700; }
 #build button.on .pr { color: #141414; }
 #build button.poor { opacity: 0.5; }
-#build button.rec { margin-left: 6px; } /* Recruit is not a building: a small gap sets it apart */
+
 #build button.on.poor { opacity: 0.75; }
 .bi { display: block; flex: none; }
 @media (max-width: 1359px) and (min-width: 701px) { #build { right: 50%; transform: translateX(50%); bottom: 64px; } }

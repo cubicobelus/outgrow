@@ -24,7 +24,7 @@ The game keeps your lifetime stats and whether you finished the tutorial in your
 - Open plains and desert are cheapest and fastest. Forest and tundra, then hills, then mountains cost more, slow attacks down and help defenders.
   Open land next to a rival costs extra, and land someone owns costs more the more troops they hold per tile.
 - **Gold and buildings:** your land earns gold. Spend it on a **City** (more troop cap and gold), **Fort** (your land nearby costs attackers more),
-  **Mine** (gold, only on ore gems), **Port** (gold, more with other ports on the same sea; its ship wears down enemy boats) or **Siege** camp (enemy land nearby defends weakly for a while), or **Recruit** (**R**) to turn gold straight into troops.
+  **Mine** (gold, only on ore gems), **Port** (gold, more with other ports on the same sea; its ship wears down enemy boats) or **Siege** camp (enemy land nearby defends weakly for a while), or **Barracks** (**B**) to add troops every second, never past your cap.
   Pick one in the build bar (**C F M P S**), then click your own land; land you took in the last 20 seconds is too fresh.
   Each copy of a building costs more than the last. A Fort or Siege camp is lost if its tile is taken; the others change hands with it.
   **Esc** or a right click cancels.

@@ -477,8 +477,8 @@ function fmt(n) {
 
 // ---- building icons: one set of paths on a 24 x 24 grid, drawn on the map and as SVG in the page ----
 
-const BUILD_KINDS = ['city', 'fort', 'mine', 'port', 'siege'];
-const BUILD_NAMES = { city: 'City', fort: 'Fort', mine: 'Mine', port: 'Port', siege: 'Siege', recruit: 'Recruit' };
+const BUILD_KINDS = ['city', 'barracks', 'fort', 'mine', 'port', 'siege'];
+const BUILD_NAMES = { city: 'City', fort: 'Fort', mine: 'Mine', port: 'Port', siege: 'Siege', barracks: 'Barracks' };
 // fill: a solid shape in the owner's colour; otherwise strokes (a thick dark line under a thinner coloured one).
 const BUILD_ICONS = {
   city: { fill: true, d: 'M3 12 L12 3.5 L21 12 L18.5 12 L18.5 20.5 L5.5 20.5 L5.5 12 Z' },
@@ -486,8 +486,7 @@ const BUILD_ICONS = {
   mine: { fill: true, d: 'M7 4 L17 4 L22 10 L12 21 L2 10 Z', detail: 'M2 10 L22 10 M9 4 L12 10 L15 4 M12 10 L12 21' },
   port: { fill: false, d: 'M12 7 L12 21 M7.5 10.5 L16.5 10.5 M4.5 14.5 C5 18.5 8 21 12 21 C16 21 19 18.5 19.5 14.5 M12 3.2 m-2.3 0 a2.3 2.3 0 1 0 4.6 0 a2.3 2.3 0 1 0 -4.6 0' },
   siege: { fill: false, d: 'M4 4 L19 19 M20 4 L5 19 M13.5 18.5 L18.5 13.5 M10.5 18.5 L5.5 13.5' },
-  // Recruit is not placed on the map (gold straight into troops); its icon is a figure with a plus, for the bar and help.
-  recruit: { fill: false, d: 'M9.5 7.5 m-3.2 0 a3.2 3.2 0 1 0 6.4 0 a3.2 3.2 0 1 0 -6.4 0 M3.5 20.5 C3.5 15.5 6 13.5 9.5 13.5 C13 13.5 15.5 15.5 15.5 20.5 M19 6.5 L19 13.5 M15.5 10 L22.5 10' },
+  barracks: { fill: true, d: 'M12 3 L22 19.5 L2 19.5 Z M9.5 19.5 L12 13 L14.5 19.5 Z' },
 };
 const ICON_PATHS = {};
 for (const kind of BUILD_KINDS) {
