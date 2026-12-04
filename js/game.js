@@ -101,16 +101,19 @@ class Game {
     if (to === NEUTRAL || to === from) return;
     const n = this.relN;
     this.hitAt[from * n + to] = this.time; this.hitAt[to * n + from] = this.time;
-    if (this.rules.relations && fresh) {
-      const R = this.rules;
-      this.addStanding(from, to, -R.relHit);
-      // Ripple: the victim's friends think less of the attacker, the victim's enemies think more of it.
-      for (const c of this.players) {
-        if (c.id === from || c.id === to || !c.alive || !c.spawned) continue;
-        const s = this.standing(c.id, to);
-        if (s >= R.relFriend) this.addStanding(c.id, from, -R.relRipple * R.relHit);
-        else if (s < 0) this.addStanding(c.id, from, R.relRipple * R.relHit);
-      }
+    if (this.rules.relations && fresh) this.hitStanding(from, to, 1);
+  }
+
+  // `from` hurt `to`: standing falls by mult x relHit and ripples to third parties.
+  hitStanding(from, to, mult) {
+    const R = this.rules;
+    this.addStanding(from, to, -R.relHit * mult);
+    // Ripple: the victim's friends think less of the attacker, the victim's enemies think more of it.
+    for (const c of this.players) {
+      if (c.id === from || c.id === to || !c.alive || !c.spawned) continue;
+      const s = this.standing(c.id, to);
+      if (s >= R.relFriend) this.addStanding(c.id, from, -R.relRipple * R.relHit * mult);
+      else if (s < 0) this.addStanding(c.id, from, R.relRipple * R.relHit * mult);
     }
   }
 
@@ -324,6 +327,7 @@ class Game {
     }
     this.phase = 'play';
     this.time = 0;
+    if (this.capitalOn()) for (const p of this.players) if (p.alive && p.spawned) this.foundCapital(p, this.nearestOwned(p, p.spawnY * this.w + p.spawnX));
   }
 
   // Tiles of `target` (or neutral land) touching `attacker`, with how many attacker tiles each touches.
@@ -690,11 +694,61 @@ class Game {
 
   buildingAt(tile) { return this.buildingMap.get(tile) || null; }
 
-  // The owner's troop cap, with +cityCap for each finished City.
+  // The owner's troop cap, with +cityCap for each finished City and +capitalCap for a held Capital.
   capOf(p) {
-    let cities = 0;
-    for (const b of this.buildings) if (b.kind === 'city' && b.done && b.owner === p.id) cities++;
-    return maxTroops(p.tiles) * (1 + this.rules.cityCap * cities);
+    let cities = 0, cap = 0;
+    for (const b of this.buildings) if (b.done && b.owner === p.id) { if (b.kind === 'city') cities++; else if (b.kind === 'capital') cap = this.rules.capitalCap; }
+    return maxTroops(p.tiles) * (1 + this.rules.cityCap * cities + cap);
+  }
+
+  capitalOn() { return !!(this.rules.buildings && this.rules.capital); }
+
+  capitalOf(p) { for (const b of this.buildings) if (b.kind === 'capital' && b.owner === p.id) return b; return null; }
+
+  // The tile itself if p owns it, else the nearest tile p owns (ring search, then a full scan).
+  nearestOwned(p, tile) {
+    if (this.owner[tile] === p.id) return tile;
+    const w = this.w, x0 = tile % w, y0 = (tile - x0) / w;
+    for (let r = 1; r <= 40; r++) {
+      let best = -1, bd = Infinity;
+      for (let y = Math.max(0, y0 - r); y <= Math.min(this.h - 1, y0 + r); y++) for (let x = Math.max(0, x0 - r); x <= Math.min(w - 1, x0 + r); x++) {
+        const i = y * w + x, d = (x - x0) ** 2 + (y - y0) ** 2;
+        if (this.owner[i] === p.id && d < bd && !this.buildingMap.has(i)) { bd = d; best = i; }
+      }
+      if (best >= 0) return best;
+    }
+    for (let i = 0; i < this.owner.length; i++) if (this.owner[i] === p.id && !this.buildingMap.has(i)) return i;
+    return -1;
+  }
+
+  // Puts p's Capital on `tile` (finished at once, free, ignores spacing). One per player.
+  foundCapital(p, tile) {
+    if (tile < 0 || this.capitalOf(p) || this.buildingMap.has(tile)) return false;
+    const x = tile % this.w, y = (tile - x) / this.w;
+    const b = { id: this.nextBuildingId++, kind: 'capital', owner: p.id, tile, x, y, done: true, doneAt: this.time, until: null, ship: null };
+    this.buildings.push(b);
+    this.buildingMap.set(tile, b);
+    return true;
+  }
+
+  // A lost Capital comes back capitalRefound s later: on a finished City if any (the City is converted),
+  // else on the owned tile with the most owned tiles in a radius-4 box among ~200 evenly spaced owned tiles.
+  refoundCapital(p) {
+    if (this.capitalOf(p)) return;
+    const city = this.buildings.find(b => b.kind === 'city' && b.done && b.owner === p.id);
+    if (city) { this.removeBuilding(city); this.foundCapital(p, city.tile); return; }
+    const own = [];
+    for (let i = 0; i < this.owner.length; i++) if (this.owner[i] === p.id && !this.buildingMap.has(i)) own.push(i);
+    if (!own.length) return;
+    const step = Math.max(1, Math.ceil(own.length / 200)), w = this.w;
+    let best = own[0], bs = -1;
+    for (let k = 0; k < own.length; k += step) {
+      const i = own[k], x0 = i % w, y0 = (i - x0) / w;
+      let n = 0;
+      for (let y = Math.max(0, y0 - 4); y <= Math.min(this.h - 1, y0 + 4); y++) for (let x = Math.max(0, x0 - 4); x <= Math.min(w - 1, x0 + 4); x++) if (this.owner[y * w + x] === p.id) n++;
+      if (n > bs) { bs = n; best = i; }
+    }
+    this.foundCapital(p, best);
   }
 
   // Gold per second now: base + land + finished Cities and Mines.
@@ -712,6 +766,7 @@ class Game {
     for (const b of this.buildings) if (b.done && b.owner === p.id) {
       if (b.kind === 'city') r += this.rules.cityGold; else if (b.kind === 'mine') r += this.rules.mineGold;
       else if (b.kind === 'port') r += this.rules.portGold + this.rules.portTrade * this.tradePartners(b);
+      else if (b.kind === 'capital') r += this.rules.capitalGold;
     }
     return r;
   }
@@ -750,6 +805,7 @@ class Game {
     const R = this.rules, w = this.w;
     if (!R.buildings) return 'Buildings are off';
     if (this.phase === 'start') return 'Wait for the start to end';
+    if (kind === 'capital') return 'The Capital is placed for you';
     if (!p.alive || !p.spawned || this.owner[tile] !== p.id) return 'Not your land';
     if (this.time - this.takenAt[tile] < R.freshTime) return 'Land just taken: wait a moment';
     if (this.buildingMap.has(tile)) return 'Something is already built here';
@@ -797,9 +853,25 @@ class Game {
   captureBuilding(i, pid) {
     const b = this.buildingMap.get(i);
     if (!b || b.owner === pid) return;
+    if (b.kind === 'capital') { this.capitalTaken(b, pid); return; }
     if (pid === NEUTRAL || !b.done || b.kind === 'fort' || b.kind === 'siege') { this.removeBuilding(b); return; }
     b.owner = pid;
     if (b.ship) b.ship.target = null;
+  }
+
+  // The Capital changed hands: it is gone. The old owner (if still alive) loses capitalLoss of their troops
+  // and capitalSteal of their gold goes to the taker; Diplomacy: a double relHit with a double ripple.
+  capitalTaken(b, pid) {
+    const R = this.rules, old = this.players[b.owner];
+    this.removeBuilding(b);
+    if (!old.alive) return;
+    old.capitalLostAt = this.time;
+    if (pid === NEUTRAL) return;
+    old.troops *= 1 - R.capitalLoss;
+    const loot = old.gold * R.capitalSteal;
+    old.gold -= loot; this.players[pid].gold += loot;
+    this.capitalsTaken = (this.capitalsTaken || 0) + 1;
+    if (R.relations) this.hitStanding(pid, old.id, 2);
   }
 
   // The Siege camp of `attacker` that is active and covers tile i, if any (enemy tiles only).
@@ -817,10 +889,11 @@ class Game {
     const R = this.rules, x = i % this.w, y = (i - x) / this.w;
     let best = 0, sieges = null;
     for (const b of this.buildings) {
-      if (b.kind !== 'fort' || !b.done || b.owner !== target) continue;
+      if ((b.kind !== 'fort' && b.kind !== 'capital') || !b.done || b.owner !== target) continue;
       const d = Math.sqrt((b.x - x) ** 2 + (b.y - y) ** 2);
-      if (d >= R.fortRadius) continue;
-      const boost = R.fortBoost * (1 - d / R.fortRadius);
+      // A Capital guards like a Fort at full strength (no fade) within capitalGuard tiles.
+      if (b.kind === 'capital' ? d > R.capitalGuard : d >= R.fortRadius) continue;
+      const boost = b.kind === 'capital' ? R.fortBoost : R.fortBoost * (1 - d / R.fortRadius);
       if (boost <= best) continue;
       if (!sieges) sieges = this.buildings.filter(c => c.kind === 'siege' && c.done && c.owner === attacker);
       const lim = (R.siegeRadius + R.siegeFort) ** 2;
@@ -843,6 +916,7 @@ class Game {
     if (expired) for (const b of this.buildings.slice()) if (b.kind === 'siege' && b.done && this.time >= b.until) this.removeBuilding(b);
     for (const p of this.players) {
       if (!p.alive || !p.spawned) continue;
+      if (p.capitalLostAt !== undefined && this.time - p.capitalLostAt >= this.rules.capitalRefound - 1e-9) { p.capitalLostAt = undefined; if (this.capitalOn()) this.refoundCapital(p); }
       p.goldRate = this.goldRateOf(p);
       p.gold += p.goldRate * TICK;
     }

@@ -671,6 +671,103 @@ check('relations: a hit ripples to third parties by relRipple x relHit (friends 
   return 'friend ' + d[0].toFixed(2) + ', enemy +' + d[1].toFixed(2) + ', neutral ' + d[2];
 });
 
+// ---- Capital (rules.capital): one free building per player when the start window ends.
+check('capital: every spawned player gets one on the start tile when the start ends; none before', () => {
+  const r = rb(`(function () {
+    const g = new Game(generateMap(220, 140, 4242), 4242, BOT_LINEUP); g.human.alive = true;
+    const before = g.buildings.length; playStart(g);
+    const out = g.players.filter(p => p.spawned && p.alive).map(p => { const c = g.buildings.filter(b => b.kind === 'capital' && b.owner === p.id); return { n: c.length, done: c[0] && c[0].done, ok: c[0] && c[0].tile === g.nearestOwned(p, p.spawnY * g.w + p.spawnX), own: c[0] && g.owner[c[0].tile] === p.id }; });
+    return { before, out, total: g.buildings.length, spawned: g.players.filter(p => p.spawned && p.alive).length };
+  })()`);
+  assert(r.before === 0, 'capital before the start ended');
+  assert(r.out.length > 5 && r.out.every(o => o.n === 1 && o.done && o.ok && o.own), 'capital per player: ' + JSON.stringify(r.out));
+  assert(r.total === r.spawned, 'buildings ' + r.total + ' for ' + r.spawned + ' players');
+  return r.spawned + ' capitals';
+});
+check('capital: capOf adds capitalCap and goldRateOf capitalGold; canBuild refuses it; spacing counts it', () => {
+  const r = rb(`(function () {
+    const g = duel(), h = g.players[0], at = T(g, g.cx - 6, g.cy);
+    const c0 = g.capOf(h), r0 = g.goldRateOf(h), why = g.canBuild(h, 'capital', T(g, g.cx - 8, g.cy));
+    g.foundCapital(h, at); steps(g, 0.1);
+    const near = g.canBuild(h, 'fort', T(g, g.cx - 6, g.cy + 2)), far = g.canBuild(h, 'fort', T(g, g.cx - 6, g.cy + 4));
+    return { c0, c1: g.capOf(h), r0, r1: g.goldRateOf(h), why, near, far, again: g.foundCapital(h, T(g, g.cx - 9, g.cy)), R: g.rules };
+  })()`);
+  assert(Math.abs(r.c1 / r.c0 - (1 + r.R.capitalCap)) < 1e-9, 'cap ratio ' + r.c1 / r.c0);
+  assert(Math.abs(r.r1 - r.r0 - r.R.capitalGold) < 1e-9, 'gold ' + (r.r1 - r.r0));
+  assert(r.why, 'canBuild allowed a capital');
+  assert(r.near === 'Too close to another building' && r.far === null, 'spacing ' + r.near + ' / ' + r.far);
+  assert(r.again === false, 'second capital for one player');
+  return 'x' + (r.c1 / r.c0).toFixed(2) + ' cap, +' + (r.r1 - r.r0) + ' gold/s';
+});
+check('capital: land within capitalGuard costs attackers like a full-strength Fort, not beyond; a Siege camp cancels it', () => {
+  const r = rb(`(function () {
+    const g = duel(), h = g.players[0], b = g.players[1], cx = g.cx, cy = g.cy;
+    const near = T(g, cx + 6, cy), edge = T(g, cx + 5, cy + 0), far = T(g, cx + 1, cy);
+    calm(g); const c0 = [near, far].map(t => g.tileCost(t, 1, 0));
+    g.foundCapital(b, T(g, cx + 5, cy)); calm(g);
+    const c1 = [near, far].map(t => g.tileCost(t, 1, 0));
+    g.build(h, 'siege', T(g, cx - 1, cy)); steps(g, 5.5); calm(g);
+    const c2 = g.tileCost(near, 1, 0);
+    return { c0, c1, c2, boost: g.rules.fortBoost };
+  })()`);
+  assert(Math.abs(r.c1[0] / r.c0[0] - (1 + r.boost)) < 1e-9, 'near ratio ' + r.c1[0] / r.c0[0]);
+  assert(r.c1[1] === r.c0[1], 'far tile changed ' + r.c1[1] + ' vs ' + r.c0[1]);
+  assert(r.c2 < r.c1[0] * 0.99, 'siege did not cancel the guard: ' + r.c2 + ' vs ' + r.c1[0]);
+  return 'x' + (r.c1[0] / r.c0[0]).toFixed(2) + ' near, x1 far';
+});
+check('capital: taken => owner -25% troops, taker steals half the gold, building gone; Diplomacy doubles the standing hit', () => {
+  const r = rb(`(function () {
+    const g = duel({ relations: true }), h = g.players[0], b = g.players[1], at = T(g, g.cx + 6, g.cy);
+    g.foundCapital(b, at); b.troops = 4000; b.gold = 1000; h.gold = 10;
+    const s0 = g.standing(0, 1);
+    g.setOwner(at, 0);
+    return { troops: b.troops, bg: b.gold, hg: h.gold, gone: g.buildingAt(at) === null, n: g.buildings.length, lost: b.capitalLostAt, s: g.standing(0, 1) - s0, H: g.rules.relHit, taken: g.capitalsTaken };
+  })()`);
+  assert(Math.abs(r.troops - 3000) < 1e-6, 'troops ' + r.troops);
+  assert(Math.abs(r.bg - 500) < 1e-6 && Math.abs(r.hg - 510) < 1e-6, 'gold ' + r.bg + ' / ' + r.hg);
+  assert(r.gone && r.n === 0 && r.lost !== undefined, 'capital not removed / not recorded');
+  assert(Math.abs(r.s + 2 * r.H) < 1e-6, 'standing moved ' + r.s + ', expected ' + -2 * r.H);
+  return 'troops 4000 -> 3000, gold 500 moved, standing ' + r.s;
+});
+check('capital: refounded after capitalRefound s on a finished City (converted), else on own land', () => {
+  const r = rb(`(function () {
+    const out = {};
+    for (const withCity of [true, false]) {
+      const g = duel({ gapCity: 1 }), h = g.players[0], b = g.players[1], at = T(g, g.cx + 6, g.cy), city = T(g, g.cx + 9, g.cy + 3);
+      if (withCity) { g.build(b, 'city', city); steps(g, 5.5); }
+      g.foundCapital(b, at); g.setOwner(at, 0); calm(g);
+      steps(g, 58); const early = g.capitalOf(b) !== null;
+      steps(g, 3);
+      const c = g.capitalOf(b);
+      out[withCity ? 'city' : 'plain'] = { early, c: !!c, onCity: c && c.tile === city, cityLeft: g.buildings.some(x => x.kind === 'city' && x.owner === 1), own: c && g.owner[c.tile] === 1, done: c && c.done, atOld: c && c.tile === at };
+    }
+    return out;
+  })()`);
+  assert(!r.city.early && !r.plain.early, 'refounded too early');
+  assert(r.city.c && r.city.onCity && !r.city.cityLeft, 'city not converted: ' + JSON.stringify(r.city));
+  assert(r.plain.c && r.plain.own && r.plain.done && !r.plain.atOld, 'no-city refound: ' + JSON.stringify(r.plain));
+  return 'ok';
+});
+check('capital: ECON.capital false => no capitals, no effects, no refound', () => {
+  const r = rb(`(function () {
+    const g = new Game(generateMap(220, 140, 4242), 4242, BOT_LINEUP, { capital: false }); playStart(g);
+    const none = g.buildings.length;
+    const h = g.players[0], base = g.goldRateOf(h);
+    const d = duel({ capital: false }), b = d.players[1], at = T(d, d.cx + 6, d.cy);
+    d.foundCapital(b, at); const wasOn = d.capitalOn();
+    return { none, wasOn, why: d.canBuild(d.players[0], 'capital', T(d, d.cx - 6, d.cy)) };
+  })()`);
+  assert(r.none === 0, 'capitals placed with capital:false: ' + r.none);
+  assert(r.wasOn === false, 'capitalOn true');
+  const q = rb(`(function () {
+    const g = duel({ capital: false }), b = g.players[1], at = T(g, g.cx + 6, g.cy);
+    b.capitalLostAt = g.time - 100; steps(g, 1);
+    return g.capitalOf(b) === null;
+  })()`);
+  assert(q, 'refounded with capital:false');
+  return 'ok';
+});
+
 const ok = results.filter(Boolean).length;
 console.log(ok + '/' + results.length + ' passed');
 process.exit(ok === results.length ? 0 : 1);

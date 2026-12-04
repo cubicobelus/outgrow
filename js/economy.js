@@ -61,6 +61,14 @@ const ECON = {
   cityCap: 0.06,       // each finished City raises the owner's troop cap by this share
   fortRadius: 6,       // tiles around a Fort whose owner's land is harder to attack
   fortBoost: 0.6,      // cost x (1 + fortBoost * (1 - distance / fortRadius)) on owned tiles, strongest Fort only
+  // Capital (see outgrow-context/notes/capital-design.md): one free building per player, placed when the start window ends. Only with buildings on.
+  capital: true,       // Capital rule: set false to switch every capital effect off
+  capitalCap: 0.10,    // the held Capital raises the owner's troop cap by this share (adds to cityCap)
+  capitalGold: 5,      // gold per second from the held Capital
+  capitalGuard: 3,     // owned tiles this close to the Capital cost attackers like a Fort at full fortBoost (no fade inside)
+  capitalLoss: 0.25,   // share of the owner's troops lost when the Capital is taken
+  capitalSteal: 0.5,   // share of the old owner's gold the taker steals
+  capitalRefound: 60,  // seconds after a loss until a new Capital is founded (on a City if any)
   siegeTime: 30,       // seconds a Siege camp stays active once built (20 until 2026-11-25)
   siegeRadius: 6,      // enemy tiles this close to a Siege camp defend as fresh ground against its owner
   siegeFort: 2,        // Forts within siegeRadius + this give no boost against an active siege's owner

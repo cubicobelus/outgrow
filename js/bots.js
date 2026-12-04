@@ -285,6 +285,27 @@ function sampleTiles(game, p, n, lo, hi, from) {
   return out;
 }
 
+const CAPITAL_WORRY = 8; // tiles: enemy land this close to our Capital makes a Fort next to it the first build
+
+// Own tiles 3..5 tiles from the Capital, nearest the closest enemy tile first. Empty when no enemy land is within CAPITAL_WORRY.
+function capitalFortSpots(game, p, cap) {
+  const w = game.w, R = CAPITAL_WORRY;
+  let ex = -1, ey = -1, bd = Infinity;
+  for (let y = Math.max(0, cap.y - R); y <= Math.min(game.h - 1, cap.y + R); y++) for (let x = Math.max(0, cap.x - R); x <= Math.min(w - 1, cap.x + R); x++) {
+    const o = game.owner[y * w + x], d = (x - cap.x) ** 2 + (y - cap.y) ** 2;
+    if (o !== NEUTRAL && o !== p.id && d <= R * R && d < bd) { bd = d; ex = x; ey = y; }
+  }
+  if (ex < 0) return [];
+  const out = [];
+  for (let y = cap.y - 5; y <= cap.y + 5; y++) for (let x = cap.x - 5; x <= cap.x + 5; x++) {
+    if (x < 0 || y < 0 || x >= w || y >= game.h) continue;
+    const d = (x - cap.x) ** 2 + (y - cap.y) ** 2;
+    if (d < 9 || d > 30 || game.owner[y * w + x] !== p.id) continue;
+    out.push([(x - ex) ** 2 + (y - ey) ** 2, y * w + x]);
+  }
+  return out.sort((a, b) => a[0] - b[0]).map(v => v[1]);
+}
+
 const PORT_COAST = 0.3; // Hard and Expert want a port once this share of their border is coast
 
 function botBuild(game, p) {
@@ -312,6 +333,13 @@ function botBuild(game, p) {
     const kinds = ['city', 'barracks', 'fort'].filter(k => p.gold >= game.price(p, k));
     if (kinds.length) tryOn(kinds[Math.floor(game.rand() * kinds.length)], sampleTiles(game, p, 10, 0, 6));
     return;
+  }
+
+  // Capital guard (Medium and up): a Capital within CAPITAL_WORRY tiles of enemy land and no Fort of ours
+  // within fortRadius of it: a Fort between the Capital and the nearest enemy comes first.
+  if (R.capital && afford('fort', true)) {
+    const cap = game.capitalOf(p);
+    if (cap && !game.buildings.some(f => f.kind === 'fort' && f.owner === p.id && (f.x - cap.x) ** 2 + (f.y - cap.y) ** 2 < R.fortRadius ** 2) && tryOn('fort', capitalFortSpots(game, p, cap))) return;
   }
 
   if (afford('mine')) {
@@ -456,6 +484,21 @@ function chaosThink(game, p, T) {
   if (r() < 0.3) tryBoat(game, p, share, share);
 }
 
+const CAPITAL_AIM = 6, CAPITAL_BONUS = 1.5; // Hard/Expert: score x1.5 for a target whose Capital is within 6 tiles of our border facing them
+
+// True when q has a Capital and one of p's border tiles touching q is within CAPITAL_AIM of it (never for our own).
+function reachesCapital(game, p, q) {
+  if (q === p) return false;
+  const cap = game.capitalOf(q);
+  if (!cap) return false;
+  const w = game.w, lim = CAPITAL_AIM * CAPITAL_AIM, face = borderCache(game, p);
+  for (const b of face.list) {
+    if (face.face.get(b) !== q.id) continue;
+    if ((b % w - cap.x) ** 2 + (Math.floor(b / w) - cap.y) ** 2 <= lim) return true;
+  }
+  return false;
+}
+
 function patientThink(game, p, E) {
   if (firstMove(game, p, E.delay)) return;
   const L = lean(game, p, E);
@@ -506,6 +549,8 @@ function patientThink(game, p, E) {
       let best = null;
       const tile = E.exact ? frontCost(game, p, q) : null;
       let fuzz = 1 + E.noise * (game.rand() * 2 - 1);
+      // Their Capital within CAPITAL_AIM tiles of our front: taking it costs them troops and gold, so x1.5.
+      if (game.rules.capital && reachesCapital(game, p, q)) fuzz *= CAPITAL_BONUS;
       // A target other boats are already heading for is less appealing (sharper bots mind more).
       if (!near.includes(q)) fuzz *= Math.pow(E.crowd, game.boats.filter(b => b.target === q.id).length);
       // A chip (15%, Expert only): an army at its cap regrows a slice at full speed, so a small
