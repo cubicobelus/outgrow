@@ -264,6 +264,9 @@ class Renderer {
       gr.addColorStop(0, `rgba(${c}, 0.45)`); gr.addColorStop(1, `rgba(${c}, 0)`);
       ctx.fillStyle = gr;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      // A solid edge so the range's end is clear (the fade alone vanished on the owner's own land).
+      ctx.strokeStyle = 'rgba(10, 14, 22, 0.35)'; ctx.lineWidth = 2.5 * k; ctx.stroke();
+      ctx.strokeStyle = tint ? `rgba(${tint}, 0.85)` : 'rgba(255, 255, 255, 0.6)'; ctx.lineWidth = 1.5 * k; ctx.stroke();
     } else if (kind === 'siege' || kind === 'port') {
       const r = (kind === 'siege' ? R.siegeRadius : R.portRange) * v.scale;
       ctx.setLineDash([6 * k, 6 * k]);
