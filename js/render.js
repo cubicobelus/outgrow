@@ -223,27 +223,65 @@ class Renderer {
       drawBuildingIcon(ctx, b.kind, x, y, b.kind === 'capital' ? size * 1.3 : size, c, b.done ? 1 : 0.75, false, f);
     }
     this.drawIncome();
-    // Port ships face the way they last moved.
+    // Port ships: an owner-coloured hull with a dark outline, facing the way they last moved, with a short fading
+    // wake while moving. A ship wearing down a boat fires small tracers at it, and the boat shows hit puffs.
     this.shipDir = this.shipDir || new WeakMap();
+    const tnow = performance.now();
     for (const b of g.buildings) {
       const s = b.ship;
       if (!s) continue;
-      const last = this.shipDir.get(s) || { x: s.x, y: s.y, a: 0 };
-      if (Math.hypot(s.x - last.x, s.y - last.y) > 0.01) { last.a = Math.atan2(s.y - last.y, s.x - last.x); last.x = s.x; last.y = s.y; }
+      const last = this.shipDir.get(s) || { x: s.x, y: s.y, a: 0, trail: [] };
+      if (Math.hypot(s.x - last.x, s.y - last.y) > 0.01) {
+        last.a = Math.atan2(s.y - last.y, s.x - last.x); last.x = s.x; last.y = s.y;
+        last.trail.push({ x: s.x, y: s.y, t: tnow });
+      }
+      while (last.trail.length && tnow - last.trail[0].t > 700) last.trail.shift();
       this.shipDir.set(s, last);
       const x = v.x + (s.x + 0.5) * v.scale, y = v.y + (s.y + 0.5) * v.scale;
       if (!on(x, y, 30)) continue;
-      const L = Math.max(5 * k, Math.min(12 * k, v.scale * 0.55));
+      const col = g.players[b.owner].color, L = Math.max(5 * k, Math.min(12 * k, v.scale * 0.55));
+      // Wake: a thin white trail behind, fading over 0.7 s.
+      ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5 * k, L * 0.25);
+      for (let q = 1; q < last.trail.length; q++) {
+        const p0 = last.trail[q - 1], p1 = last.trail[q], al = 0.45 * (1 - (tnow - p1.t) / 700);
+        if (al <= 0) continue;
+        ctx.strokeStyle = `rgba(235, 245, 255, ${al})`;
+        ctx.beginPath(); ctx.moveTo(v.x + (p0.x + 0.5) * v.scale, v.y + (p0.y + 0.5) * v.scale); ctx.lineTo(v.x + (p1.x + 0.5) * v.scale, v.y + (p1.y + 0.5) * v.scale); ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
       ctx.save();
       ctx.translate(x, y); ctx.rotate(last.a); ctx.scale(L, L);
       ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(-1, -0.45); ctx.lineTo(0.6, -0.45); ctx.lineTo(1.1, 0); ctx.lineTo(0.6, 0.45); ctx.lineTo(-1, 0.45); ctx.closePath();
-      ctx.fillStyle = '#2b2118'; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 0.16;
+      ctx.fillStyle = `rgb(${col.map(Math.round)})`; ctx.strokeStyle = 'rgba(14, 18, 26, 0.95)'; ctx.lineWidth = 0.2;
       ctx.fill(); ctx.stroke();
-      ctx.fillStyle = `rgb(${g.players[b.owner].color})`;
-      ctx.fillRect(-0.7, -0.17, 1.3, 0.34);
+      ctx.fillStyle = 'rgba(14, 18, 26, 0.75)';
+      ctx.fillRect(-0.45, -0.14, 0.9, 0.28);
       ctx.restore();
+      // Shots: while the ship has a boat in reach (the same test the damage uses), a few tracers a second.
+      const tg = s.target;
+      if (b.done && tg && tg.path) {
+        const bt = tg.path[Math.min(tg.path.length - 1, Math.floor(tg.pos))], bx = bt % g.w, by = Math.floor(bt / g.w);
+        if ((bx - s.x) ** 2 + (by - s.y) ** 2 <= g.rules.shipReach ** 2) {
+          const tx = v.x + (bx + 0.5) * v.scale, ty = v.y + (by + 0.5) * v.scale;
+          const ph = g.time * 4, n = Math.floor(ph), f = ph - n; // a new volley four times a second
+          const len = Math.hypot(tx - x, ty - y) || 1, ux = (tx - x) / len, uy = (ty - y) / len;
+          for (let m = 0; m < 2; m++) {
+            const e = Math.min(1, f * 1.6 - m * 0.25);
+            if (e <= 0) continue;
+            const d = len * e, tail = Math.min(d, 6 * k);
+            const ox = -uy * (m ? 2 : -2) * k, oy = ux * (m ? 2 : -2) * k;
+            ctx.strokeStyle = `rgba(255, 226, 140, ${0.9 * (1 - e * 0.4)})`; ctx.lineWidth = 1.6 * k; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(x + ux * (d - tail) + ox, y + uy * (d - tail) + oy); ctx.lineTo(x + ux * d + ox, y + uy * d + oy); ctx.stroke();
+            ctx.lineCap = 'butt';
+          }
+          // Hit puff on the boat: a tiny burst that grows and fades each volley.
+          const hx = tx + ((n * 37) % 7 - 3) * k * 1.2, hy = ty + ((n * 53) % 7 - 3) * k * 1.2, pf = Math.min(1, f * 1.3);
+          ctx.fillStyle = `rgba(255, ${190 - 70 * pf}, 90, ${0.75 * (1 - pf)})`;
+          ctx.beginPath(); ctx.arc(hx, hy, (1.5 + 3.5 * pf) * k, 0, Math.PI * 2); ctx.fill();
+        }
+      }
     }
     // A boat sunk by a port ship: a white ring that widens and fades in a second.
     for (const sp of g.splashes) {
@@ -294,122 +332,141 @@ class Renderer {
     return out;
   }
 
-  // Other players' trade, much fainter than the human's: port pairs and friend pairs, recomputed ~3x a second.
-  othersTrade() {
-    const g = this.game, now = performance.now(), c = this._ot;
-    if (c && c.game === g && now - c.t < 350) return c;
-    const R = g.rules, out = { game: g, t: now, ports: [], friends: [] }, hid = g.human ? g.human.id : -1;
-    this._ot = out;
+  // All trade lines as map-tile segments, recomputed ~3x a second: supply lines from each finished City, Mine
+  // and Port to its owner's Capital, friend trade Capital to Capital (the nearest City stands in for a lost
+  // Capital), and Port trade. A Port pair is a line only where the straight run stays mostly over water;
+  // otherwise each port gets a short dashed stub heading out to sea toward its partner.
+  tradeLinks() {
+    const g = this.game, now = performance.now(), c = this._tl;
+    if (c && c.game === g && now - c.t < 330) return c;
+    const R = g.rules, hid = g.human ? g.human.id : -1, w = g.w;
+    const out = { game: g, t: now, inner: [], friends: [], ports: [], stubs: [] };
+    this._tl = out;
+    const bs = g.buildings, caps = {}, cities = {};
+    for (const b of bs) {
+      if (!b.done) continue;
+      if (b.kind === 'capital') caps[b.owner] = b;
+      else if (b.kind === 'city') (cities[b.owner] = cities[b.owner] || []).push(b);
+    }
     if (R.buildings) {
-      const bs = g.buildings, buf = [];
-      for (let i = 0; i < bs.length; i++) {
-        const b = bs[i];
-        if (b.kind !== 'port' || !b.done || b.owner === hid) continue;
-        for (const c2 of this.portPartners(b, buf)) {
-          if (c2.owner === hid) continue;
-          const j = bs.indexOf(c2);
-          if (j < i && c2.owner !== hid) { // already drawn from c2's side if c2 lists b too
-            const back = this.portPartners(c2, []);
-            if (back.includes(b)) continue;
-          }
-          out.ports.push([b.x, b.y, c2.x, c2.y]);
+      for (const b of bs) {
+        if (!b.done || (b.kind !== 'city' && b.kind !== 'mine' && b.kind !== 'port')) continue;
+        const cap = caps[b.owner];
+        if (cap) out.inner.push([b.x, b.y, cap.x, cap.y, b.owner === hid]);
+      }
+      const buf = [], seen = new Set(), wet = (x0, y0, x1, y1) => {
+        const n = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+        let water = 0;
+        for (let s = 0; s <= n; s++) {
+          const x = Math.round(x0 + (x1 - x0) * s / n), y = Math.round(y0 + (y1 - y0) * s / n);
+          if (g.isWater(y * w + x) || (s === 0 || s === n)) water++;
+        }
+        return water / (n + 1) >= 0.7;
+      };
+      const stub = (b, o) => {
+        const dx = o.x - b.x, dy = o.y - b.y, d = Math.hypot(dx, dy) || 1, L = Math.min(4, d * 0.4);
+        let ux = dx / d, uy = dy / d;
+        const ex = Math.round(b.x + ux * L), ey = Math.round(b.y + uy * L);
+        if (!g.isWater(ey * w + ex)) { // the partner lies inland of this port: head for its own sea tile instead
+          const hm = g.portHome(b.tile);
+          if (hm >= 0) { const hx = hm % w - b.x, hy = Math.floor(hm / w) - b.y, hl = Math.hypot(hx, hy) || 1; ux = hx / hl; uy = hy / hl; }
+        }
+        out.stubs.push([b.x, b.y, b.x + ux * L, b.y + uy * L, b.owner === hid || o.owner === hid, b]);
+      };
+      for (const b of bs) {
+        if (b.kind !== 'port' || !b.done) continue;
+        for (const o of this.portPartners(b, buf)) {
+          const key = Math.min(b.id, o.id) * 100000 + Math.max(b.id, o.id);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          if (wet(b.x, b.y, o.x, o.y)) out.ports.push([b.x, b.y, o.x, o.y, b.owner === hid || o.owner === hid, b, o]);
+          else { stub(b, o); stub(o, b); }
         }
       }
     }
     if (R.relations) {
-      const main = {};
-      for (const l of this.labels()) if (l.main) main[l.owner] = l;
+      const anchor = (p, toward) => {
+        if (caps[p]) return caps[p];
+        let best = null, bd = Infinity;
+        for (const cb of cities[p] || []) { const d = toward ? (cb.x - toward.x) ** 2 + (cb.y - toward.y) ** 2 : 0; if (d < bd) { bd = d; best = cb; } }
+        return best;
+      };
       const done = new Set();
       for (const p of g.players) {
-        if (!p.alive || !p.spawned || p.id === hid || !p.nbrs || !main[p.id]) continue;
-        const fr = [...p.nbrs].filter(o => o !== hid && g.players[o].alive && main[o] && g.standing(p.id, o) >= R.relFriend)
+        if (!p.alive || !p.spawned || !p.nbrs) continue;
+        const fr = [...p.nbrs].filter(o => g.players[o].alive && g.standing(p.id, o) >= R.relFriend)
           .sort((a, b) => g.standing(p.id, b) - g.standing(p.id, a)).slice(0, R.relTradeMax);
         for (const o of fr) {
           const key = Math.min(p.id, o) * 1000 + Math.max(p.id, o);
           if (done.has(key)) continue;
           done.add(key);
-          out.friends.push([main[p.id].x, main[p.id].y, main[o].x, main[o].y]);
+          const a0 = anchor(p.id, null), b0 = anchor(o, null);
+          const a = a0 && anchor(p.id, b0), b = b0 && anchor(o, a0);
+          if (a && b) out.friends.push([a.x, a.y, b.x, b.y, p.id === hid || o === hid]);
         }
       }
     }
     return out;
   }
 
-  drawOthersTrade() {
-    const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, W = this.canvas.width, H = this.canvas.height;
-    const t = this.othersTrade();
-    if (!t.ports.length && !t.friends.length) return;
-    const seen = (ax, ay, bx, by) => !(Math.max(ax, bx) < 0 || Math.min(ax, bx) > W || Math.max(ay, by) < 0 || Math.min(ay, by) > H);
-    const line = (l, dash) => {
-      const ax = v.x + (l[0] + 0.5) * v.scale, ay = v.y + (l[1] + 0.5) * v.scale, bx = v.x + (l[2] + 0.5) * v.scale, by = v.y + (l[3] + 0.5) * v.scale;
-      if (!seen(ax, ay, bx, by)) return;
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-    };
-    ctx.lineWidth = 1.2 * k; ctx.strokeStyle = 'rgba(255, 213, 74, 0.17)';
-    ctx.setLineDash([4 * k, 7 * k]); ctx.lineDashOffset = -performance.now() / 250 * k;
-    for (const l of t.ports) line(l);
-    ctx.setLineDash([]); ctx.lineDashOffset = 0;
-    ctx.strokeStyle = 'rgba(255, 213, 74, 0.11)';
-    for (const l of t.friends) line(l);
-  }
-
-  // Trade lines: the human's ports to their partners, and gold flowing between friends. Faint by design.
+  // Trade lines, faint by design: yours a little stronger, everyone else's much fainter.
   drawTrade() {
     const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, h = g.human;
     if (!h || !h.alive || !g.rules.buildings && !g.rules.relations) return;
-    this.drawOthersTrade();
     const W = this.canvas.width, H = this.canvas.height, now = performance.now();
-    const sx = b => v.x + (b.x + 0.5) * v.scale, sy = b => v.y + (b.y + 0.5) * v.scale;
-    const seen = (ax, ay, bx, by) => !(Math.max(ax, bx) < 0 || Math.min(ax, bx) > W || Math.max(ay, by) < 0 || Math.min(ay, by) > H);
-    this.partnerBuf = this.partnerBuf || [];
-    if (g.rules.buildings) {
-      const hov = this.hoverBld && this.hoverBld.kind === 'port' && this.hoverBld.owner === h.id ? this.hoverBld : null;
-      ctx.lineWidth = 1.5 * k; ctx.setLineDash([5 * k, 6 * k]);
-      for (const b of g.buildings) {
-        if (b.kind !== 'port' || !b.done || b.owner !== h.id) continue;
-        const a = b === hov;
-        ctx.strokeStyle = `rgba(255, 213, 74, ${a ? 0.9 : 0.4})`;
-        ctx.lineDashOffset = -now / 80 * (a ? 1 : 0.3) * k;
-        for (const c of this.portPartners(b, this.partnerBuf)) {
-          const ax = sx(b), ay = sy(b), bx = sx(c), by = sy(c);
-          if (c.owner === h.id && c.id !== undefined && c.id < b.id) continue;
-          if (!seen(ax, ay, bx, by)) continue;
-          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-        }
-      }
-      ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    const t = this.tradeLinks();
+    const px = x => v.x + (x + 0.5) * v.scale, py = y => v.y + (y + 0.5) * v.scale;
+    const draw = l => {
+      const ax = px(l[0]), ay = py(l[1]), bx = px(l[2]), by = py(l[3]);
+      if (Math.max(ax, bx) < 0 || Math.min(ax, bx) > W || Math.max(ay, by) < 0 || Math.min(ay, by) > H) return false;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      return true;
+    };
+    ctx.lineCap = 'round';
+    // Supply lines to the Capital.
+    for (const mine of [false, true]) {
+      ctx.strokeStyle = mine ? 'rgba(255, 213, 74, 0.34)' : 'rgba(255, 213, 74, 0.09)';
+      ctx.lineWidth = (mine ? 1.6 : 1.1) * k;
+      for (const l of t.inner) if (l[4] === mine) draw(l);
     }
-    if (g.rules.relations && h.nbrs && h.nbrs.size) {
-      const labs = this.labels();
-      let mine = null;
-      for (const l of labs) if (l.owner === h.id && l.main) mine = l;
-      if (!mine) return;
-      const ax = v.x + (mine.x + 0.5) * v.scale, ay = v.y + (mine.y + 0.5) * v.scale;
-      let n = 0;
-      for (const o of h.nbrs) {
-        if (g.standing(h.id, o) < g.rules.relFriend || !g.players[o].alive) continue;
-        if (++n > g.rules.relTradeMax) break;
-        let their = null;
-        for (const l of labs) if (l.owner === o && l.main) their = l;
-        if (!their) continue;
-        const bx = v.x + (their.x + 0.5) * v.scale, by = v.y + (their.y + 0.5) * v.scale;
-        if (!seen(ax, ay, bx, by)) continue;
-        ctx.strokeStyle = 'rgba(255, 213, 74, 0.22)'; ctx.lineWidth = 1.5 * k;
-        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-        // Two dots per direction, drifting slowly toward each side (trade is mutual).
-        const len = Math.hypot(bx - ax, by - ay), cyc = (now / 6000) % 1;
-        ctx.fillStyle = 'rgba(255, 224, 110, 0.75)';
-        for (let d = 0; d < 4; d++) {
-          let f = (cyc + (d >> 1) * 0.5) % 1;
-          if (d & 1) f = 1 - f;
-          const e = Math.sin(f * Math.PI); // fades in and out at the ends
-          ctx.globalAlpha = 0.25 + 0.6 * e;
-          ctx.beginPath(); ctx.arc(ax + (bx - ax) * f, ay + (by - ay) * f, 2.2 * k, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        void len;
+    // Port trade: water lines, and stubs out to sea where the way is over land.
+    const hov = this.hoverBld && this.hoverBld.kind === 'port' ? this.hoverBld : null;
+    for (const mine of [false, true]) {
+      ctx.lineWidth = (mine ? 1.5 : 1.2) * k;
+      ctx.setLineDash([5 * k, 6 * k]);
+      ctx.lineDashOffset = -(mine ? now / 250 : now / 250) * k;
+      for (const l of t.ports) {
+        if (l[4] !== mine) continue;
+        const a = hov && (l[5] === hov || l[6] === hov);
+        ctx.strokeStyle = mine ? `rgba(255, 213, 74, ${a ? 0.9 : 0.4})` : 'rgba(255, 213, 74, 0.17)';
+        draw(l);
+      }
+      for (const l of t.stubs) {
+        if (l[4] !== mine) continue;
+        const a = hov && l[5] === hov;
+        ctx.strokeStyle = mine ? `rgba(255, 213, 74, ${a ? 0.9 : 0.45})` : 'rgba(255, 213, 74, 0.2)';
+        draw(l);
       }
     }
+    ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    // Friend trade, Capital to Capital: yours with slow dots in both directions, others' a calm faint line.
+    ctx.strokeStyle = 'rgba(255, 213, 74, 0.1)'; ctx.lineWidth = 1.2 * k;
+    for (const l of t.friends) if (!l[4]) draw(l);
+    ctx.strokeStyle = 'rgba(255, 213, 74, 0.26)'; ctx.lineWidth = 1.6 * k;
+    ctx.fillStyle = 'rgba(255, 224, 110, 0.75)';
+    const cyc = (now / 6000) % 1;
+    for (const l of t.friends) {
+      if (!l[4] || !draw(l)) continue;
+      const ax = px(l[0]), ay = py(l[1]), bx = px(l[2]), by = py(l[3]);
+      for (let d = 0; d < 4; d++) {
+        let f = (cyc + (d >> 1) * 0.5) % 1;
+        if (d & 1) f = 1 - f;
+        ctx.globalAlpha = 0.25 + 0.6 * Math.sin(f * Math.PI); // fades in and out at the ends
+        ctx.beginPath(); ctx.arc(ax + (bx - ax) * f, ay + (by - ay) * f, 2.2 * k, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.lineCap = 'butt';
   }
 
   // Every 3 s each of the human's finished City, Mine and Port floats a small +N (its gold for that span).
