@@ -259,9 +259,9 @@ class Renderer {
   drawRange(kind, x, y, color, tint) {
     const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, R = g.rules;
     if (kind === 'fort') {
-      const r = R.fortRadius * v.scale, c = tint || color.join(', ');
+      const r = R.fortRadius * v.scale, c = tint || color.map(n => Math.round(n + (255 - n) * 0.6)).join(', ');
       const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, `rgba(${c}, 0.30)`); gr.addColorStop(1, `rgba(${c}, 0)`);
+      gr.addColorStop(0, `rgba(${c}, 0.45)`); gr.addColorStop(1, `rgba(${c}, 0)`);
       ctx.fillStyle = gr;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     } else if (kind === 'siege' || kind === 'port') {
@@ -305,7 +305,7 @@ class Renderer {
       for (const b of g.buildings) {
         if (b.kind !== 'port' || !b.done || b.owner !== h.id) continue;
         const a = b === hov;
-        ctx.strokeStyle = `rgba(255, 213, 74, ${a ? 0.85 : 0.28})`;
+        ctx.strokeStyle = `rgba(255, 213, 74, ${a ? 0.9 : 0.4})`;
         ctx.lineDashOffset = -now / 80 * (a ? 1 : 0.3) * k;
         for (const c of this.portPartners(b, this.partnerBuf)) {
           const ax = sx(b), ay = sy(b), bx = sx(c), by = sy(c);
@@ -356,7 +356,7 @@ class Renderer {
     const T = 3, ph = (g.time % T) / 1;
     if (ph >= 1) return;
     const W = this.canvas.width, H = this.canvas.height;
-    ctx.font = `700 ${11 * k}px system-ui, sans-serif`;
+    ctx.font = `700 ${12 * k}px system-ui, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.fillStyle = '#ffd54a';
     ctx.globalAlpha = 1 - ph;
@@ -572,7 +572,7 @@ class Renderer {
 
   pill(x, y, text, color, danger, mine) {
     const ctx = this.ctx, k = this.dpr;
-    ctx.font = `700 ${11 * k}px system-ui, sans-serif`;
+    ctx.font = `700 ${12 * k}px system-ui, sans-serif`;
     const w = ctx.measureText(text).width + 10 * k, h = 16 * k;
     ctx.fillStyle = 'rgba(10, 14, 22, 0.85)';
     ctx.strokeStyle = danger ? '#ff4632' : mine ? '#ffd54a' : `rgb(${color})`;
