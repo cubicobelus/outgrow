@@ -414,8 +414,15 @@ const pointerEnd = e => {
 canvas.addEventListener('pointerup', pointerEnd);
 canvas.addEventListener('pointercancel', pointerEnd);
 canvas.addEventListener('contextmenu', e => { if (mode === 'game') e.preventDefault(); });
+// A trackpad pinch arrives as ctrl + wheel: anywhere outside the map (panels, buttons, menus) it would zoom
+// the whole page and leave the HUD cut off, so the page never zooms; over a panel in a match it zooms the map.
+window.addEventListener('wheel', e => {
+  if (!e.ctrlKey || e.target === canvas) return;
+  e.preventDefault();
+  if (mode === 'game') canvas.dispatchEvent(new WheelEvent('wheel', e));
+}, { passive: false });
 canvas.addEventListener('wheel', e => {
-  if (mode !== 'game') return;
+  if (mode !== 'game') { if (e.ctrlKey) e.preventDefault(); return; }
   e.preventDefault();
   // Wheel notches, trackpad swipes and pinch gestures (which arrive as ctrl + wheel) all ease in.
   const px = Math.max(-300, Math.min(300, e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY));
