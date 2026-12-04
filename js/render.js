@@ -220,7 +220,7 @@ class Renderer {
       const c = g.players[b.owner].color;
       // While it goes up: dimmer, and the rim fills clockwise.
       const f = b.done ? undefined : Math.max(0, Math.min(1, 1 - (b.doneAt - g.time) / g.rules.buildTime));
-      drawBuildingIcon(ctx, b.kind, x, y, size, c, b.done ? 1 : 0.75, false, f);
+      drawBuildingIcon(ctx, b.kind, x, y, b.kind === 'capital' ? size * 1.3 : size, c, b.done ? 1 : 0.75, false, f);
     }
     this.drawIncome();
     // Port ships face the way they last moved.
@@ -258,8 +258,8 @@ class Renderer {
   // tint is an optional 'r, g, b' override (the build preview uses green or red).
   drawRange(kind, x, y, color, tint) {
     const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, R = g.rules;
-    if (kind === 'fort') {
-      const r = R.fortRadius * v.scale, c = tint || color.map(n => Math.round(n + (255 - n) * 0.6)).join(', ');
+    if (kind === 'fort' || kind === 'capital') {
+      const r = (kind === 'capital' ? R.capitalGuard + 0.5 : R.fortRadius) * v.scale, c = tint || color.map(n => Math.round(n + (255 - n) * 0.6)).join(', ');
       const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
       gr.addColorStop(0, `rgba(${c}, 0.45)`); gr.addColorStop(1, `rgba(${c}, 0)`);
       ctx.fillStyle = gr;
@@ -431,6 +431,7 @@ class Renderer {
       let n;
       if (b.kind === 'city') n = R.cityGold; else if (b.kind === 'mine') n = R.mineGold;
       else if (b.kind === 'port') n = R.portGold + R.portTrade * g.tradePartners(b);
+      else if (b.kind === 'capital') n = R.capitalGold;
       else continue;
       const txt = '+' + Math.round(n * T);
       ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
@@ -659,7 +660,7 @@ function fmt(n) {
 // ---- building icons: one set of paths on a 24 x 24 grid, drawn on the map and as SVG in the page ----
 
 const BUILD_KINDS = ['city', 'barracks', 'fort', 'mine', 'port', 'siege'];
-const BUILD_NAMES = { city: 'City', fort: 'Fort', mine: 'Mine', port: 'Port', siege: 'Siege', barracks: 'Barracks' };
+const BUILD_NAMES = { city: 'City', fort: 'Fort', mine: 'Mine', port: 'Port', siege: 'Siege', barracks: 'Barracks', capital: 'Capital' };
 // fill: a solid shape in the owner's colour; otherwise strokes (a thick dark line under a thinner coloured one).
 const BUILD_ICONS = {
   city: { fill: true, d: 'M3 12 L12 3.5 L21 12 L18.5 12 L18.5 20.5 L5.5 20.5 L5.5 12 Z' },
@@ -668,9 +669,11 @@ const BUILD_ICONS = {
   port: { fill: false, d: 'M12 7 L12 21 M7.5 10.5 L16.5 10.5 M4.5 14.5 C5 18.5 8 21 12 21 C16 21 19 18.5 19.5 14.5 M12 3.2 m-2.3 0 a2.3 2.3 0 1 0 4.6 0 a2.3 2.3 0 1 0 -4.6 0' },
   siege: { fill: false, d: 'M4 4 L19 19 M20 4 L5 19 M13.5 18.5 L18.5 13.5 M10.5 18.5 L5.5 13.5' },
   barracks: { fill: true, d: 'M12 3 L22 19.5 L2 19.5 Z M9.5 19.5 L12 13 L14.5 19.5 Z' },
+  // A five-point star (not in BUILD_KINDS: the Capital is never built).
+  capital: { fill: true, d: 'M12 2 L14.9 8.6 L22 9.3 L16.6 14 L18.2 21 L12 17.4 L5.8 21 L7.4 14 L2 9.3 L9.1 8.6 Z' },
 };
 const ICON_PATHS = {};
-for (const kind of BUILD_KINDS) {
+for (const kind of [...BUILD_KINDS, 'capital']) {
   ICON_PATHS[kind] = { d: new Path2D(BUILD_ICONS[kind].d), detail: BUILD_ICONS[kind].detail ? new Path2D(BUILD_ICONS[kind].detail) : null };
 }
 
