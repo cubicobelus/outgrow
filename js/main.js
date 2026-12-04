@@ -771,6 +771,7 @@ function frame(now) {
   }
   renderer.armed = mode === 'game' ? armed : null;
   renderer.hoverTile = mouse.tile;
+  renderer.hoverBld = mode === 'game' && inGame ? buildingNear(mouse.tile) : null;
   renderer.draw(dt);
   if (inGame) {
     updateHud(); updateTip();

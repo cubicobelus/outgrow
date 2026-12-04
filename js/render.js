@@ -211,6 +211,8 @@ class Renderer {
       ctx.strokeStyle = `rgba(255, 245, 220, ${0.6 + 0.35 * pulse})`; ctx.lineWidth = 2 * k; ctx.stroke();
       ctx.setLineDash([]); ctx.lineDashOffset = 0;
     }
+    this.drawTrade();
+    this.drawHoverRange();
     const size = this.iconSize();
     for (const b of g.buildings) {
       const x = sx(b.tile), y = sy(b.tile);
@@ -220,6 +222,7 @@ class Renderer {
       const f = b.done ? undefined : Math.max(0, Math.min(1, 1 - (b.doneAt - g.time) / g.rules.buildTime));
       drawBuildingIcon(ctx, b.kind, x, y, size, c, b.done ? 1 : 0.75, false, f);
     }
+    this.drawIncome();
     // Port ships face the way they last moved.
     this.shipDir = this.shipDir || new WeakMap();
     for (const b of g.buildings) {
@@ -251,6 +254,127 @@ class Renderer {
     }
   }
 
+  // A building's range at screen point (x, y): Fort a soft fading disc, Siege and Port faint dashed rings.
+  // tint is an optional 'r, g, b' override (the build preview uses green or red).
+  drawRange(kind, x, y, color, tint) {
+    const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, R = g.rules;
+    if (kind === 'fort') {
+      const r = R.fortRadius * v.scale, c = tint || color.join(', ');
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(${c}, 0.30)`); gr.addColorStop(1, `rgba(${c}, 0)`);
+      ctx.fillStyle = gr;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'siege' || kind === 'port') {
+      const r = (kind === 'siege' ? R.siegeRadius : R.portRange) * v.scale;
+      ctx.setLineDash([6 * k, 6 * k]);
+      ctx.strokeStyle = 'rgba(10, 14, 22, 0.35)'; ctx.lineWidth = 2.5 * k;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = tint ? `rgba(${tint}, 0.8)` : `rgba(255, 255, 255, ${kind === 'port' ? 0.4 : 0.55})`; ctx.lineWidth = 1.5 * k;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  drawHoverRange() {
+    const b = this.hoverBld, g = this.game, v = this.view;
+    if (!b || this.armed) return;
+    this.drawRange(b.kind, v.x + (b.x + 0.5) * v.scale, v.y + (b.y + 0.5) * v.scale, g.players[b.owner].color);
+  }
+
+  // Port partners of b, in the same order and with the same cap as the gold calculation.
+  portPartners(b, out) {
+    const g = this.game, sea = g.seaOf(g.portHome(b.tile));
+    out.length = 0;
+    for (const c of g.buildings) {
+      if (c !== b && c.kind === 'port' && c.done && g.seaOf(g.portHome(c.tile)) === sea && out.push(c) >= g.rules.portTradeMax) break;
+    }
+    return out;
+  }
+
+  // Trade lines: the human's ports to their partners, and gold flowing between friends. Faint by design.
+  drawTrade() {
+    const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, h = g.human;
+    if (!h || !h.alive || !g.rules.buildings && !g.rules.relations) return;
+    const W = this.canvas.width, H = this.canvas.height, now = performance.now();
+    const sx = b => v.x + (b.x + 0.5) * v.scale, sy = b => v.y + (b.y + 0.5) * v.scale;
+    const seen = (ax, ay, bx, by) => !(Math.max(ax, bx) < 0 || Math.min(ax, bx) > W || Math.max(ay, by) < 0 || Math.min(ay, by) > H);
+    this.partnerBuf = this.partnerBuf || [];
+    if (g.rules.buildings) {
+      const hov = this.hoverBld && this.hoverBld.kind === 'port' && this.hoverBld.owner === h.id ? this.hoverBld : null;
+      ctx.lineWidth = 1.5 * k; ctx.setLineDash([5 * k, 6 * k]);
+      for (const b of g.buildings) {
+        if (b.kind !== 'port' || !b.done || b.owner !== h.id) continue;
+        const a = b === hov;
+        ctx.strokeStyle = `rgba(255, 213, 74, ${a ? 0.85 : 0.28})`;
+        ctx.lineDashOffset = -now / 80 * (a ? 1 : 0.3) * k;
+        for (const c of this.portPartners(b, this.partnerBuf)) {
+          const ax = sx(b), ay = sy(b), bx = sx(c), by = sy(c);
+          if (c.owner === h.id && c.id !== undefined && c.id < b.id) continue;
+          if (!seen(ax, ay, bx, by)) continue;
+          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+        }
+      }
+      ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
+    if (g.rules.relations && h.nbrs && h.nbrs.size) {
+      const labs = this.labels();
+      let mine = null;
+      for (const l of labs) if (l.owner === h.id && l.main) mine = l;
+      if (!mine) return;
+      const ax = v.x + (mine.x + 0.5) * v.scale, ay = v.y + (mine.y + 0.5) * v.scale;
+      let n = 0;
+      for (const o of h.nbrs) {
+        if (g.standing(h.id, o) < g.rules.relFriend || !g.players[o].alive) continue;
+        if (++n > g.rules.relTradeMax) break;
+        let their = null;
+        for (const l of labs) if (l.owner === o && l.main) their = l;
+        if (!their) continue;
+        const bx = v.x + (their.x + 0.5) * v.scale, by = v.y + (their.y + 0.5) * v.scale;
+        if (!seen(ax, ay, bx, by)) continue;
+        ctx.strokeStyle = 'rgba(255, 213, 74, 0.22)'; ctx.lineWidth = 1.5 * k;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+        // Two dots per direction, drifting slowly toward each side (trade is mutual).
+        const len = Math.hypot(bx - ax, by - ay), cyc = (now / 6000) % 1;
+        ctx.fillStyle = 'rgba(255, 224, 110, 0.75)';
+        for (let d = 0; d < 4; d++) {
+          let f = (cyc + (d >> 1) * 0.5) % 1;
+          if (d & 1) f = 1 - f;
+          const e = Math.sin(f * Math.PI); // fades in and out at the ends
+          ctx.globalAlpha = 0.25 + 0.6 * e;
+          ctx.beginPath(); ctx.arc(ax + (bx - ax) * f, ay + (by - ay) * f, 2.2 * k, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        void len;
+      }
+    }
+  }
+
+  // Every 3 s each of the human's finished City, Mine and Port floats a small +N (its gold for that span).
+  drawIncome() {
+    const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, h = g.human, R = g.rules;
+    if (!h || v.scale < 6 || !R.buildings) return;
+    const T = 3, ph = (g.time % T) / 1;
+    if (ph >= 1) return;
+    const W = this.canvas.width, H = this.canvas.height;
+    ctx.font = `700 ${11 * k}px system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.fillStyle = '#ffd54a';
+    ctx.globalAlpha = 1 - ph;
+    const y0 = this.iconSize() * 0.6;
+    for (const b of g.buildings) {
+      if (b.owner !== h.id || !b.done) continue;
+      const x = v.x + (b.x + 0.5) * v.scale, y = v.y + (b.y + 0.5) * v.scale - y0 - 10 * k * ph;
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      let n;
+      if (b.kind === 'city') n = R.cityGold; else if (b.kind === 'mine') n = R.mineGold;
+      else if (b.kind === 'port') n = R.portGold + R.portTrade * g.tradePartners(b);
+      else continue;
+      const txt = '+' + Math.round(n * T);
+      ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // While a kind is armed: the hovered tile in green or red, the fort or siege radius, ore spots stressed.
   drawBuildOverlay() {
     const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, kind = this.armed;
@@ -271,13 +395,7 @@ class Renderer {
     if (t === undefined || t < 0) return;
     const ok = !g.canBuild(g.human, kind, t), col = ok ? '80, 220, 110' : '255, 80, 60';
     const x = v.x + (t % g.w) * v.scale, y = v.y + Math.floor(t / g.w) * v.scale;
-    if (kind === 'fort' || kind === 'siege') {
-      const r = (kind === 'fort' ? g.rules.fortRadius : g.rules.siegeRadius) * v.scale;
-      ctx.fillStyle = `rgba(${col}, 0.1)`; ctx.strokeStyle = `rgba(${col}, 0.8)`; ctx.lineWidth = 2 * k;
-      ctx.setLineDash([8 * k, 6 * k]);
-      ctx.beginPath(); ctx.arc(x + v.scale / 2, y + v.scale / 2, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    if (kind === 'fort' || kind === 'siege' || kind === 'port') this.drawRange(kind, x + v.scale / 2, y + v.scale / 2, null, col);
     ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 4 * k;
     ctx.strokeRect(x, y, v.scale, v.scale);
     ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 2 * k;
