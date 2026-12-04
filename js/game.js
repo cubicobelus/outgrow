@@ -393,6 +393,13 @@ class Game {
     return false;
   }
 
+  // Whether p owns any tile on landmass `landId` (read from the border tiles, so it is cheap).
+  ownsOnLandmass(p, landId) {
+    if (landId < 0) return false;
+    for (const b of p.border) if (this.map.landId[b] === landId) return true;
+    return false;
+  }
+
   // `aim` ({ x, y, target }) makes an open-land attack a thrust: it only takes the open tiles nearest
   // that point and stops as soon as the attacker touches the player `target`.
   launchAttack(p, target, troops, aim) {
