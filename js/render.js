@@ -221,7 +221,7 @@ class Renderer {
       const c = g.players[b.owner].color;
       // While it goes up: dimmer, and the rim fills clockwise.
       const f = b.done ? undefined : Math.max(0, Math.min(1, 1 - (b.doneAt - g.time) / g.rules.buildTime));
-      drawBuildingIcon(ctx, b.kind, x, y, b.kind === 'capital' ? size * 0.9 : size, c, b.done ? 1 : 0.75, false, f);
+      drawBuildingIcon(ctx, b.kind, x, y, b.kind === 'capital' ? size * capScale(g.players[b.owner].tiles) : size, c, b.done ? 1 : 0.75, false, f);
     }
     this.drawIncome();
     // Port ships: an owner-coloured hull with a dark outline, facing the way they last moved, with a short fading
@@ -740,6 +740,10 @@ for (const kind of [...BUILD_KINDS, 'capital']) {
 // A marker centred at (x, y), `size` canvas pixels across: a dark rounded plate with a rim in the owner's
 // colour and a light glyph, readable on every terrain and owner colour. progress (0..1, optional): the rim
 // fills clockwise while the building goes up. plain: just the glyph in `color` (the small ore gems).
+// A Capital marker grows with its nation: 0.8x the other markers for a fresh start (under ~60 tiles), up to
+// 1.3x for an empire of ~3000+ tiles (log scale), so it never hides a small starting patch.
+function capScale(tiles) { return 0.8 + 0.5 * Math.max(0, Math.min(1, Math.log10(Math.max(1, tiles) / 60) / Math.log10(50))); }
+
 function drawBuildingIcon(ctx, kind, x, y, size, color, alpha, plain, progress) {
   const ic = BUILD_ICONS[kind], pa = ICON_PATHS[kind], col = `rgb(${color.map(Math.round)})`;
   ctx.save();
