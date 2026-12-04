@@ -16,7 +16,7 @@ const canvas = document.getElementById('map');
 const el = id => document.getElementById(id);
 // Opponents: mode 'mix' draws `count` bots by MIX, 'one' makes `count` bots of level `one`,
 // 'custom' uses the per-level counts.
-const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', diplomacy: false, easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated' };
+const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', diplomacy: true, easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated' };
 // Lifetime stats live in the browser's localStorage under one key. Every access is guarded: when storage
 // is missing or throws (private window, some file:// setups) the game works the same, just without saving.
 const store = {
