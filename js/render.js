@@ -140,6 +140,8 @@ class Renderer {
 
   drawLabels() {
     const g = this.game, ctx = this.ctx, v = this.view;
+    // Building markers first, so player names and troop counts always read on top of them.
+    this.drawBuildings();
     if (g.phase === 'start') {
       // Show the no-go zone around other starts while everyone is placing.
       ctx.lineWidth = 2;
@@ -171,7 +173,6 @@ class Renderer {
       ctx.strokeText(fmt(p.troops), x, y + size * 0.45);
       ctx.fillText(fmt(p.troops), x, y + size * 0.45);
     }
-    this.drawBuildings();
     this.drawClashes();
     this.drawAttacks();
     this.drawBoats();
@@ -220,7 +221,7 @@ class Renderer {
       const c = g.players[b.owner].color;
       // While it goes up: dimmer, and the rim fills clockwise.
       const f = b.done ? undefined : Math.max(0, Math.min(1, 1 - (b.doneAt - g.time) / g.rules.buildTime));
-      drawBuildingIcon(ctx, b.kind, x, y, b.kind === 'capital' ? size * 1.3 : size, c, b.done ? 1 : 0.75, false, f);
+      drawBuildingIcon(ctx, b.kind, x, y, b.kind === 'capital' ? size * 0.9 : size, c, b.done ? 1 : 0.75, false, f);
     }
     this.drawIncome();
     // Port ships: an owner-coloured hull with a dark outline, facing the way they last moved, with a short fading
@@ -755,7 +756,8 @@ function drawBuildingIcon(ctx, kind, x, y, size, color, alpha, plain, progress) 
     ctx.shadowColor = 'transparent';
     ctx.lineWidth = rim * 2.2; ctx.strokeStyle = 'rgba(12, 16, 24, 0.95)'; ctx.stroke();
     ctx.lineWidth = rim;
-    if (progress === undefined) { ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'; ctx.stroke(); }
+    // The Capital is told apart by a gold rim (not by size: a bigger plate hid small starting land and names).
+    if (progress === undefined) { ctx.strokeStyle = kind === 'capital' ? 'rgba(240, 192, 64, 1)' : 'rgba(255, 255, 255, 0.85)'; ctx.stroke(); }
     else {
       // Still going up: the plate is shaded and a white rim fills clockwise.
       ctx.fillStyle = 'rgba(12, 16, 24, 0.45)'; ctx.fill();
