@@ -16,7 +16,7 @@ const canvas = document.getElementById('map');
 const el = id => document.getElementById(id);
 // Opponents: mode 'mix' draws `count` bots by MIX, 'one' makes `count` bots of level `one`,
 // 'custom' uses the per-level counts.
-const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated' };
+const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', diplomacy: false, easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated' };
 // Lifetime stats live in the browser's localStorage under one key. Every access is guarded: when storage
 // is missing or throws (private window, some file:// setups) the game works the same, just without saving.
 const store = {
@@ -61,13 +61,14 @@ function load(lineup, human) {
   }
   const map = id === 'generated' ? generateMap(MAP_W, MAP_H, seed) : loadWorldMap(id);
   if (typeof lineup === 'function') lineup = lineup(mulberry32(seed ^ 0x2545f491), bots);
-  game = new Game(map, seed, lineup);
+  game = new Game(map, seed, lineup, human ? { relations: setup.diplomacy } : {});
   game.mapName = id === 'generated' ? 'Generated' : MAP_INFO.find(m => m.id === id).name;
   if (!human) game.human.alive = false;
   game.human.peak = 0;
   renderer = new Renderer(canvas, game);
   renderer.resize();
   ended = false; watching = false; paused = false; acc = 0; warned = new Set();
+  relOpen = false; el('relBtn').classList.remove('on');
   setArmed(null);
   if (setup.map === 'random' && human) showMsg(`Random map: ${MAP_INFO.find(m => m.id === id).name}`, 4);
   else showMsg('', 0);
@@ -292,7 +293,9 @@ function renderSetup() {
   el('mapPickBadge').textContent = mapBadge(setup.map);
   const mapName = setup.map === 'generated' ? 'Generated map' : setup.map === 'random' ? 'Random real map' : info.name;
   const who = setup.mode === 'mix' ? 'default mix' : setup.mode === 'one' ? `all ${setup.one}` : 'custom';
-  el('summary').textContent = `${mapName}${setup.map === 'random' ? '' : ` (${sizeClass(mapLand(setup.map))})`}, ${total + 1} players, ${who}`;
+  el('diplomacy').classList.toggle('on', setup.diplomacy);
+  el('diplomacy').textContent = setup.diplomacy ? 'On' : 'Off';
+  el('summary').textContent = `${mapName}${setup.map === 'random' ? '' : ` (${sizeClass(mapLand(setup.map))})`}, ${total + 1} players, ${who}${setup.diplomacy ? ', diplomacy' : ''}`;
 }
 
 // ---- building ----
@@ -440,6 +443,7 @@ el('lineup').addEventListener('click', e => {
   else setup[b.dataset.key] += +b.dataset.d;
   renderSetup();
 });
+el('diplomacy').addEventListener('click', () => { setup.diplomacy = !setup.diplomacy; renderSetup(); });
 // Picking a map also swaps the match behind the menu, as a preview.
 el('mapPick').addEventListener('click', openPicker);
 el('pickerBack').addEventListener('click', () => showScreen('menu'));
@@ -521,36 +525,39 @@ function updateHud() {
     `<div style="opacity:${Math.min(1, (8 - (game.time - f.time)) / 2).toFixed(2)}"><b>${f.victim}</b> was taken out${f.killer ? ` by ${f.killer}` : ''}</div>`).join('');
   // Top 8 by land with their rank; the human's own row is added below when outside the top 8.
   const alive = game.players.filter(p => p.alive && p.spawned).sort((a, b) => b.tiles - a.tiles);
+  // Diplomacy: a small standing bar after each other player's name (red -100, grey 0, green +100);
+  // the expanded board (button or L) lists everyone with the standing word and trade gold.
+  const R = game.rules, dip = R.relations, full = dip && relOpen;
+  const trading = new Set();
+  if (dip && me.nbrs) {
+    [...me.nbrs].filter(o => game.players[o].alive && game.standing(me.id, o) >= R.relFriend)
+      .sort((a, b) => game.standing(me.id, b) - game.standing(me.id, a)).slice(0, R.relTradeMax).forEach(o => trading.add(o));
+  }
   const mark = p => {
-    if (p === me || !game.rules.relations) return '';
-    const s = game.standing(me.id, p.id);
-    return s <= game.rules.relWar ? '<span class="rm war" title="At war with you"></span>' : s >= game.rules.relFriend ? '<span class="rm fr" title="Friendly"></span>' : '';
+    if (p === me || !dip) return '';
+    const s = game.standing(me.id, p.id), k = Math.abs(s) / 100, g = 150;
+    const c = s < 0 ? [g + (224 - g) * k, g - (g - 83) * k, g - (g - 63) * k] : [g - (g - 76) * k, g + (196 - g) * k, g - (g - 106) * k];
+    return `<span class="rm" title="${game.relLabel(s)}"><i style="background:rgb(${c.map(Math.round)})"></i></span>`;
   };
-  const row = (p, r) => `<tr${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}</td>` +
+  const note = p => {
+    if (!full || p === me) return '';
+    const s = game.standing(me.id, p.id);
+    return `<span class="rt">${game.relLabel(s)}${R.buildings && trading.has(p.id) ? ` <em>+${R.relTrade} gold</em>` : ''}</span>`;
+  };
+  const row = (p, r) => `<tr${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}${note(p)}</td>` +
     `<td>${(p.tiles / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(p.troops)}</td></tr>`;
-  const mine = alive.indexOf(me);
-  el('board').innerHTML = alive.slice(0, 8).map((p, k) => row(p, k + 1)).join('') +
-    (mine >= 8 ? (mine > 8 ? '<tr class="gap"><td></td><td>&middot;&middot;&middot;</td><td></td><td></td></tr>' : '') + row(me, mine + 1) : '');
+  const mine = alive.indexOf(me), top = full ? alive.length : 8;
+  el('board').classList.toggle('full', full);
+  const html = alive.slice(0, top).map((p, k) => row(p, k + 1)).join('') +
+    (mine >= top ? (mine > top ? '<tr class="gap"><td></td><td>&middot;&middot;&middot;</td><td></td><td></td></tr>' : '') + row(me, mine + 1) : '');
+  el('board').innerHTML = html;
 }
 
-// ---- Relations panel (key L): living players you border or have a standing with, best first ----
-let relOpen = false, relStamp = 0;
-function setRelOpen(on) { relOpen = on; relStamp = 0; el('rel').hidden = !on; el('relBtn').classList.toggle('on', on); }
-function updateRel() {
-  const R = game.rules, me = game.human, panel = el('rel');
-  if (!R.relations) { panel.hidden = true; return; }
-  panel.hidden = !relOpen;
-  if (!relOpen) return;
-  const list = game.players.filter(p => p !== me && p.alive && p.spawned && ((me.nbrs && me.nbrs.has(p.id)) || Math.abs(game.standing(me.id, p.id)) >= 0.05))
-    .map(p => ({ p, s: game.standing(me.id, p.id) })).sort((a, b) => b.s - a.s);
-  const trading = new Set(list.filter(o => o.s >= R.relFriend && me.nbrs && me.nbrs.has(o.p.id)).slice(0, R.relTradeMax).map(o => o.p.id));
-  const rows = list.map(({ p, s }) => {
-    const w = Math.abs(s) / 2, bar = `<div class="rb"><b></b><i class="${s < 0 ? 'neg' : 'pos'}" style="${s < 0 ? 'right' : 'left'}:50%;width:${w.toFixed(1)}%"></i></div>`;
-    return `<div class="rr"><span class="nm"><span class="dot" style="background:rgb(${p.color})"></span>${p.name}</span>${bar}<span class="rw">${game.relLabel(s)}</span>` +
-      (R.buildings && trading.has(p.id) ? `<span class="nt">+${R.relTrade} gold/s trade</span>` : '') + '</div>';
-  });
-  const html = '<h3>Relations</h3>' + (rows.length ? rows.join('') : '<div class="none">No neighbours yet</div>');
-  if (panel.dataset.html !== html) { panel.dataset.html = html; panel.innerHTML = html; }
+// ---- Diplomacy (key L or the Relations button): expands the leaderboard to every player with standing words ----
+let relOpen = false;
+function setRelOpen(on) {
+  if (mode !== 'game' || !game.rules.relations) on = false;
+  relOpen = on; el('relBtn').classList.toggle('on', on);
 }
 
 // Stats for the player under the mouse (a temporary aid): troops, cap, growth, land, fronts.
@@ -767,9 +774,8 @@ function frame(now) {
   renderer.draw(dt);
   if (inGame) {
     updateHud(); updateTip();
-    if (now - relStamp > 250) { relStamp = now; updateRel(); }
     el('relBtn').hidden = !game.rules.relations;
-  } else { el('tip').hidden = true; el('rel').hidden = true; }
+  } else { el('tip').hidden = true; }
   requestAnimationFrame(frame);
 }
 

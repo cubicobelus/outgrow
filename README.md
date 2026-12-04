@@ -25,7 +25,7 @@ The game keeps your lifetime stats and whether you finished the tutorial in your
   Open land next to a rival costs extra, and land someone owns costs more the more troops they hold per tile.
 - **Gold and buildings:** your land earns gold. Spend it on a **City** (more troop cap and gold), **Fort** (your land nearby costs attackers more),
   **Mine** (gold, only on ore gems), **Port** (gold, more with other ports on the same sea; its ship wears down enemy boats) or **Siege** camp (enemy land nearby defends weakly for a while), or **Barracks** (**B**) to add troops every second, never past your cap.
-- **Relations:** every pair of players has a standing from -100 to 100 that grows on a quiet shared border and drops when either side attacks; Friendly neighbours trade you gold and bots mostly leave them alone (**L** shows the panel).
+- **Diplomacy (optional rule, off by default):** you have a standing from -100 to 100 with every player, shown as a bar on the leaderboard. It grows on a quiet shared border, drops when either side attacks, and friends of someone you attack think less of you. Friendly neighbours trade you gold and bots mostly leave them alone (**L** expands the board with standing words).
   Pick one in the build bar (**C F M P S**), then click your own land; land you took in the last 20 seconds is too fresh.
   Each copy of a building costs more than the last. A Fort or Siege camp is lost if its tile is taken; the others change hands with it.
   **Esc** or a right click cancels.

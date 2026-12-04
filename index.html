@@ -32,7 +32,6 @@
   <div id="feed"></div>
 </div>
 
-<div id="rel" class="panel" hidden></div>
 
 <div id="bottom" class="panel">
   <div id="shares" class="seg"></div>
@@ -64,6 +63,8 @@
     <div id="oppMode" class="seg wide"><button data-mode="mix">Default mix</button><button data-mode="one">One level</button><button data-mode="custom">Custom</button></div>
     <div id="lineup"></div>
     <p id="oppNote" class="note"></p>
+    <h3>Rules</h3>
+    <div class="rule"><span class="name">Diplomacy<small>standing with every player; friends trade and leave you be</small></span><button id="diplomacy" title="Diplomacy: standing with every player">Off</button></div>
     <div class="foot">
       <p id="summary"></p>
       <button id="play" class="primary">Play</button>
@@ -100,7 +101,7 @@
           <span data-icon="barracks"></span><span><b>Barracks</b> <kbd>B</kbd> adds troops every second, never past your cap</span>
         </div>
         <p class="dim">Pick a building, then click your land. New land is too fresh to build on for 20 seconds. <kbd>Esc</kbd> or a right click cancels.</p></section>
-      <section><h3>Relations</h3><p>Every pair of players has a <b>standing</b>. It grows while you share a quiet border and drops when either side attacks. Friends trade gold with you and mostly leave you alone; enemies keep coming. Press <kbd>L</kbd> to see it.</p></section>
+      <section><h3>Diplomacy</h3><p>An optional rule, off by default (switch it on in Rules before you play). You have a <b>standing</b> with every player, shown as a bar by their name on the leaderboard. It grows on a quiet shared border and drops when either side attacks; friends of someone you attack think less of you. Friends trade gold with you and mostly leave you alone. <kbd>L</kbd> shows everyone in full.</p></section>
       <section><h3>Terrain</h3>
         <div class="chips">
           <span><i style="background:rgb(150,178,104)"></i>Plains &times;1</span>

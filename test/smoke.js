@@ -507,21 +507,21 @@ check('bot buildings: Easy builds fewer buildings than Expert over the same game
 // ---- Relations. A crafted game on a flat block: human (0) and passive bot 1 with touching discs, bot 2 optional on the other side.
 const RH = `
   function rduel(over, third) {
-    const g = mkb(over), [cx, cy] = block(g);
+    const g = mkb(Object.assign({ relations: true }, over)), [cx, cy] = block(g);
     disc(g, g.players[0], cx - 5, cy, 5); disc(g, g.players[1], cx + 6, cy, 5);
     if (third) { g.setOwner(T(g, cx - 5, cy), 0); }
     g.players[0].troops = 5000; g.players[1].troops = 5000;
     return g;
   }
   function rtrio(over) {
-    const g = mkb(over), [cx, cy] = block(g);
+    const g = mkb(Object.assign({ relations: true }, over)), [cx, cy] = block(g);
     disc(g, g.players[0], cx, cy, 3); disc(g, g.players[1], cx - 8, cy, 4); disc(g, g.players[2], cx + 8, cy, 4);
     return g;
   }
 `;
 run(bctx, RH);
 check('relations: a quiet shared border gains about relPeace per second', () => {
-  const [r, want] = run(bctx, `(function () { const g = rduel(); steps(g, 60); return [g.standing(0, 1), 60 * g.rules.relPeace]; })()`);
+  const [r, want] = run(bctx, `(function () { const g = rduel(); steps(g, 60); return [g.standing(0, 1) - g.rules.relBase, 60 * g.rules.relPeace]; })()`);
   assert(Math.abs(r - want) < 0.1 * want + 1, 'standing after 60 s was ' + r.toFixed(2) + ', expected about ' + want);
   assert(run(bctx, `(function () { const g = rduel(); steps(g, 10); return g.standing(1, 0) === g.standing(0, 1) && g.standing(0, 0) === 0; })()`), 'standing not symmetric');
   return r.toFixed(1) + ' after 60 s';
@@ -529,9 +529,9 @@ check('relations: a quiet shared border gains about relPeace per second', () => 
 check('relations: an attack costs relHit and the pair gains nothing for relQuiet seconds', () => {
   const r = run(bctx, `(function () {
     const g = rduel(); g.launchAttack(g.players[0], 1, 300);
-    const s0 = g.standing(0, 1), hit = g.lastHit(1, 0), t0 = g.time, Q = g.rules.relQuiet;
-    g.attacks = []; steps(g, Q - 5); const s1 = g.standing(0, 1);
-    steps(g, 20); const s2 = g.standing(0, 1);
+    const B = g.rules.relBase, s0 = g.standing(0, 1) - B, hit = g.lastHit(1, 0), t0 = g.time, Q = g.rules.relQuiet;
+    g.attacks = []; steps(g, Q - 5); const s1 = g.standing(0, 1) - B;
+    steps(g, 20); const s2 = g.standing(0, 1) - B;
     return { s0, s1, s2, hit, t0, H: g.rules.relHit };
   })()`);
   assert(Math.abs(r.s0 + r.H) < 1e-6, 'standing right after the attack ' + r.s0);
@@ -542,7 +542,7 @@ check('relations: an attack costs relHit and the pair gains nothing for relQuiet
 });
 check('relations: below 0 standing climbs at half speed', () => {
   const r = run(bctx, `(function () {
-    const a = rduel(), b = rduel(); a.addStanding(0, 1, -40); b.addStanding(0, 1, 10);
+    const a = rduel(), b = rduel(); a.addStanding(0, 1, -50); b.addStanding(0, 1, 0);
     steps(a, 20); steps(b, 20); return [a.standing(0, 1) + 40, b.standing(0, 1) - 10, 20 * a.rules.relPeace];
   })()`);
   assert(r[2] > 2 && Math.abs(r[0] - r[2] / 2) < 0.1 * r[2] && Math.abs(r[1] - r[2]) < 0.1 * r[2], 'gains ' + r.map(v => v.toFixed(2)) + ', expected about half and full');
@@ -561,7 +561,7 @@ check('relations: standing stays within -100 and 100', () => {
 check('relations: a Friendly neighbour pays relTrade gold per second, capped at relTradeMax', () => {
   const r = run(bctx, `(function () {
     const rate = (over, f1, f2) => { const g = rtrio(over); g.addStanding(0, 1, f1); g.addStanding(0, 2, f2); g.relNext = 0; steps(g, 2); return g.players[0].goldRate; };
-    return { none: rate({}, 0, 0), one: rate({}, 50, 0), two: rate({}, 50, 80), capped: rate({ relTradeMax: 1 }, 50, 80), off: rate({ relations: false }, 50, 80), weak: rate({}, 30, 30) };
+    return { none: rate({}, 0, 0), one: rate({}, 50, 0), two: rate({}, 50, 80), capped: rate({ relTradeMax: 1 }, 50, 80), off: rate({ relations: false }, 50, 80), weak: rate({}, 20, 20) };
   })()`);
   assert(Math.abs(r.one - r.none - 1) < 0.05, 'one friend adds ' + (r.one - r.none));
   assert(Math.abs(r.two - r.none - 2) < 0.05, 'two friends add ' + (r.two - r.none));
@@ -582,7 +582,7 @@ check('relations: a bot spares a player at or above its CALM standing, never a n
   const r = run(bctx, `(function () {
     const g = rtrio({}), p = g.players[1], q = g.players[2], count = () => { let n = 0; for (let i = 0; i < 2000; i++) if (spares(g, p, q)) n++; return n; };
     p.botType = 'medium'; const zero = count();
-    g.addStanding(1, 2, CALM.medium - 1); const below = count();
+    g.addStanding(1, 2, CALM.medium - 1 - g.standing(1, 2)); const below = count();
     g.addStanding(1, 2, 1); const friend = count();
     q.tiles = 10; const dying = count();
     return { zero, below, friend, dying };
@@ -597,7 +597,7 @@ check('relations: bots open fewer attacks on a friend over whole games', () => {
     function hits(friend) {
       let n = 0;
       for (let seed = 1; seed <= 5; seed++) {
-        const g = botGame(generateMap(160, 100, 500 + seed), 500 + seed);
+        const g = new Game(generateMap(160, 100, 500 + seed), 500 + seed, BOT_LINEUP, { relations: true }); g.human.alive = false;
         const orig = g.launchAttack.bind(g);
         g.launchAttack = (p, t, tr, aim) => { if (t !== NEUTRAL && !g.sendingAt(p.id, t)) n++; return orig(p, t, tr, aim); };
         playStart(g);
@@ -610,6 +610,65 @@ check('relations: bots open fewer attacks on a friend over whole games', () => {
   })()`);
   assert(r.friends < r.plain * 0.8, 'attacks with friends ' + r.friends + ' vs ' + r.plain);
   return 'fresh player attacks: ' + r.plain + ' without friendship, ' + r.friends + ' with';
+});
+
+check('relations: off by default, and a default game never changes standing or trade', () => {
+  const r = run(bctx, `(function () {
+    const g = mkb(); g.launchAttack(g.players[0], 1, 300); steps(g, 60);
+    const duel = mkb(); const [cx, cy] = block(duel); disc(duel, duel.players[0], cx - 5, cy, 5); disc(duel, duel.players[1], cx + 6, cy, 5);
+    duel.launchAttack(duel.players[0], 1, 300); steps(duel, 60);
+    let all = true; for (const h of [g, duel]) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (h.standing(a, b) !== 0) all = false;
+    return { all, trade: duel.players[0].tradeGold || 0, rel: ECON.relations, rules: duel.rules.relations };
+  })()`);
+  assert(r.rel === false && r.rules === false && r.all && r.trade === 0, JSON.stringify(r));
+  return 'all standings 0 after a fight and 60 s';
+});
+check('relations: every pair starts at relBase', () => {
+  const r = run(bctx, `(function () {
+    const g = rduel(); const v = []; for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) v.push(g.standing(a, b));
+    return { v, base: g.rules.relBase };
+  })()`);
+  assert(r.base === 10 && r.v.every(x => x === r.base), 'standings ' + r.v);
+  return 'all ' + r.base;
+});
+check('relations: a non-bordering pair drifts toward relBase by relDrift per second and stops there', () => {
+  const r = run(bctx, `(function () {
+    const out = {};
+    for (const [k, start] of [['up', -30], ['down', 70], ['near', 10.1]]) {
+      const g = rtrio(); g.addStanding(1, 2, start - g.rules.relBase); g.relNext = 0;
+      const s0 = g.standing(1, 2); steps(g, 10); const s10 = g.standing(1, 2); steps(g, 400); out[k] = [s0, s10, g.standing(1, 2)];
+    }
+    out.D = rtrio().rules.relDrift; out.B = rtrio().rules.relBase;
+    return out;
+  })()`);
+  const D = r.D, B = r.B;
+  assert(Math.abs(r.up[1] - (r.up[0] + 10 * D)) < 0.3 && r.up[2] === B, 'from below ' + r.up);
+  assert(Math.abs(r.down[1] - (r.down[0] - 10 * D)) < 0.3 && r.down[2] === B, 'from above ' + r.down);
+  assert(r.near[2] === B, 'did not stop at base without overshoot: ' + r.near);
+  return 'from -30: ' + r.up[1].toFixed(1) + ' after 10 s; from 70: ' + r.down[1].toFixed(1) + '; both end at ' + B;
+});
+check('relations: a bordering pair does not drift to relBase', () => {
+  const r = run(bctx, `(function () { const g = rduel(); g.addStanding(0, 1, 50); steps(g, 10); return [g.standing(0, 1), g.rules.relBase + 50]; })()`);
+  assert(r[0] > r[1], 'bordering pair standing ' + r);
+  return 'ok';
+});
+check('relations: a hit ripples to third parties by relRipple x relHit (friends of the victim, enemies of the victim, not neutrals)', () => {
+  const r = run(bctx, `(function () {
+    const g = rtrio({}); g.addPlayer('C', [1, 2, 3], 'easy'); g.addPlayer('D', [3, 2, 1], 'easy');
+    for (const p of g.players) p.spawned = true;
+    // attacker 0 opens on victim 1; 2 is friendly with 1, 3 is hostile with 1, 4 neutral with 1
+    g.addStanding(2, 1, 60 - g.standing(2, 1)); g.addStanding(3, 1, -20 - g.standing(3, 1));
+    const before = [2, 3, 4].map(c => g.standing(c, 0)), s01 = g.standing(0, 1);
+    g.noteSend(0, 1, true);
+    const after = [2, 3, 4].map(c => g.standing(c, 0));
+    return { before, after, s01, s01a: g.standing(0, 1), H: g.rules.relHit, K: g.rules.relRipple, c41: g.standing(4, 1) };
+  })()`);
+  const d = r.after.map((v, i) => v - r.before[i]), want = r.K * r.H;
+  assert(Math.abs(d[0] + want) < 1e-4, 'friend of victim moved ' + d[0] + ', expected ' + -want);
+  assert(Math.abs(d[1] - want) < 1e-4, 'enemy of victim moved ' + d[1] + ', expected ' + want);
+  assert(d[2] === 0, 'neutral moved ' + d[2]);
+  assert(Math.abs(r.s01a - (r.s01 - r.H)) < 1e-4, 'direct hit not applied');
+  return 'friend ' + d[0].toFixed(2) + ', enemy +' + d[1].toFixed(2) + ', neutral ' + d[2];
 });
 
 const ok = results.filter(Boolean).length;

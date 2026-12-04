@@ -71,7 +71,11 @@ class Game {
   growRelations() {
     const n = this.players.length, old = this.rel, oldN = old ? Math.round(Math.sqrt(old.length)) : 0;
     const rel = new Float32Array(n * n), hit = new Float64Array(n * n).fill(-1e9);
-    for (let a = 0; a < oldN; a++) for (let b = 0; b < oldN; b++) { rel[a * n + b] = old[a * oldN + b]; hit[a * n + b] = this.hitAt[a * oldN + b]; }
+    const base = this.rules.relations ? this.rules.relBase : 0;
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      if (a < oldN && b < oldN) { rel[a * n + b] = old[a * oldN + b]; hit[a * n + b] = this.hitAt[a * oldN + b]; }
+      else if (a !== b) rel[a * n + b] = base;
+    }
     this.rel = rel; this.hitAt = hit; this.relN = n;
   }
 
@@ -97,7 +101,17 @@ class Game {
     if (to === NEUTRAL || to === from) return;
     const n = this.relN;
     this.hitAt[from * n + to] = this.time; this.hitAt[to * n + from] = this.time;
-    if (this.rules.relations && fresh) this.addStanding(from, to, -this.rules.relHit);
+    if (this.rules.relations && fresh) {
+      const R = this.rules;
+      this.addStanding(from, to, -R.relHit);
+      // Ripple: the victim's friends think less of the attacker, the victim's enemies think more of it.
+      for (const c of this.players) {
+        if (c.id === from || c.id === to || !c.alive || !c.spawned) continue;
+        const s = this.standing(c.id, to);
+        if (s >= R.relFriend) this.addStanding(c.id, from, -R.relRipple * R.relHit);
+        else if (s < 0) this.addStanding(c.id, from, R.relRipple * R.relHit);
+      }
+    }
   }
 
   sendingAt(from, to) {
@@ -136,6 +150,16 @@ class Game {
         this.relPair(p.id, o, fight);
       }
       p.tradeGold = R.relTrade * Math.min(friends, R.relTradeMax);
+    }
+    // Pairs with no shared border drift back toward relBase (unless troops are in flight between them).
+    for (const p of this.players) {
+      if (!p.alive || !p.spawned) continue;
+      for (let o = p.id + 1; o < n; o++) {
+        const q = this.players[o];
+        if (!q.alive || !q.spawned || p.nbrs.has(o) || (q.nbrs && q.nbrs.has(p.id)) || fight.has(p.id * n + o) || fight.has(o * n + p.id)) continue;
+        const s = this.rel[p.id * n + o];
+        if (s !== R.relBase) this.addStanding(p.id, o, s < R.relBase ? Math.min(R.relDrift, R.relBase - s) : -Math.min(R.relDrift, s - R.relBase));
+      }
     }
     const done = new Set();
     for (const k of fight) {
