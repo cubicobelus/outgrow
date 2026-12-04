@@ -56,6 +56,7 @@ const ECON = {
   siegeNear: 3,        // a Siege camp must be within this many tiles of enemy land
   seaMin: 30,          // water bodies smaller than this many tiles are lakes: no Port, no ship
   buildTime: 5,        // seconds to finish any building
+  freshBuild: 2,       // a building on land taken in the last freshTime seconds takes this many times longer (was: not allowed)
   priceBarracks: 500,  // gold for the first Barracks
   barracksRate: 0.003, // each finished Barracks adds this share of the owner's cap in troops per second (never past the cap)
   cityCap: 0.06,       // each finished City raises the owner's troop cap by this share

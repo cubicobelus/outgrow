@@ -815,7 +815,6 @@ class Game {
     if (this.phase === 'start') return 'Wait for the start to end';
     if (kind === 'capital') return 'The Capital is placed for you';
     if (!p.alive || !p.spawned || this.owner[tile] !== p.id) return 'Not your land';
-    if (this.time - this.takenAt[tile] < R.freshTime) return 'Land just taken: wait a moment';
     if (this.buildingMap.has(tile)) return 'Something is already built here';
     const x = tile % w, y = (tile - x) / w;
     if (kind === 'mine' && !this.oreSet.has(tile)) return 'Mines go on ore';
@@ -844,7 +843,9 @@ class Game {
     if (this.canBuild(p, kind, tile)) return false;
     p.gold -= this.price(p, kind);
     p.built[kind] = (p.built[kind] || 0) + 1;
-    const x = tile % this.w, y = (tile - x) / this.w, doneAt = this.time + this.rules.buildTime;
+    const x = tile % this.w, y = (tile - x) / this.w;
+    // Land taken in the last freshTime seconds can be built on, but the build takes freshBuild times longer.
+    const slow = this.time - this.takenAt[tile] < this.rules.freshTime ? this.rules.freshBuild : 1, doneAt = this.time + this.rules.buildTime * slow;
     const b = { id: this.nextBuildingId++, kind, owner: p.id, by: p.id, tile, x, y, done: false, doneAt,
       until: kind === 'siege' ? doneAt + this.rules.siegeTime : null, ship: null };
     this.buildings.push(b);

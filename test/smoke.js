@@ -267,7 +267,7 @@ check('buildings: canBuild gives every reason', () => {
     h.gold = 10; o.gold = g.canBuild(h, 'fort', T(g, cx - 6, cy - 4));
     return o;
   })()`);
-  const want = { none: null, notyours: 'Not your land', fresh: 'Land just taken: wait a moment', built: 'Something is already built here',
+  const want = { none: null, notyours: 'Not your land', fresh: null, built: 'Something is already built here',
     close: 'Too close to another city', mine: 'Mines go on ore', port: 'Ports go on the coast',
     siege: 'Siege camps go near an enemy border', gold: 'Not enough gold' };
   for (const k in want) assert(r[k] === want[k], k + ': got ' + r[k] + ', want ' + want[k]);
@@ -372,6 +372,19 @@ check('buildings: a Mine adds 10 gold/s and only goes on ore', () => {
   assert(r.ok && r.during === r.r0, 'mine built or paid early');
   assert(Math.abs(r.after - r.r0 - 10) < 1e-9, 'rate ' + r.r0 + ' -> ' + r.after);
   return r.r0.toFixed(2) + ' -> ' + r.after.toFixed(2) + '/s';
+});
+
+check('buildings: a building on fresh land is allowed but takes freshBuild times longer', () => {
+  const r = rb(`(function () {
+    const g = duel(), h = g.players[0], cx = g.cx, cy = g.cy, far = T(g, cx - 10, cy), own = T(g, cx - 4, cy - 4);
+    h.gold = 1e5; g.setOwner(far, 0);
+    const okFresh = g.build(h, 'fort', far), okOld = g.build(h, 'city', own);
+    const t = k => g.buildings.find(b => b.tile === k).doneAt - g.time;
+    return { okFresh, okOld, fresh: t(far), old: t(own), want: g.rules.buildTime * g.rules.freshBuild, base: g.rules.buildTime };
+  })()`);
+  assert(r.okFresh && r.okOld, 'builds refused ' + JSON.stringify(r));
+  assert(r.fresh > r.old && Math.abs(r.fresh - r.want) < 1e-9 && Math.abs(r.old - r.base) < 1e-9, 'build times ' + JSON.stringify(r));
+  return 'fresh ' + r.fresh + ' s, settled ' + r.old + ' s';
 });
 
 check('buildings: any two buildings keep gapAny tiles apart, whatever their kind', () => {
