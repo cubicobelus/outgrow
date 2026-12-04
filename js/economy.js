@@ -1,5 +1,5 @@
-// Every tunable number lives here. The shapes follow what was observed in the
-// original game; the constants are guesses meant to be refit as data comes in.
+// Every tunable number lives here. The constants are guesses meant to be refit
+// as sims and play show what works.
 const ECON = {
   capBase: 2000,       // max troops with no land
   capPerTile: 400,     // cap = capBase + capPerTile * tiles^capExp

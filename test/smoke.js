@@ -15,10 +15,15 @@ function check(name, fn) {
 }
 function assert(c, msg) { if (!c) throw new Error(msg); }
 
+// Script tags of index.html, in page order.
+const SCRIPTS = [...fs.readFileSync(path.join(repo, 'index.html'), 'utf8').matchAll(/<script[^>]*\ssrc=["']([^"']+)["']/g)].map(m => m[1]);
 // Fresh sandbox with the game scripts in index.html order (render.js and main.js need a browser).
 function load() {
   const ctx = vm.createContext({ console, Math });
-  for (const f of ['economy', 'worldmaps', 'map', 'game', 'bots', 'tutorial']) vm.runInContext(fs.readFileSync(js(f), 'utf8'), ctx, { filename: f + '.js' });
+  for (const s of SCRIPTS) {
+    if (/(^|\/)(render|main)\.js$/.test(s)) continue;
+    vm.runInContext(fs.readFileSync(path.join(repo, s), 'utf8'), ctx, { filename: path.basename(s) });
+  }
   return ctx;
 }
 // Runs code in the sandbox; its top-level const/class names are visible to later calls.
@@ -80,6 +85,8 @@ check('same seed twice is identical (60 s)', () => {
 check('real-world maps load and run 30 s', () => {
   const keys = Object.keys(run(ctx, 'WORLD_MAPS'));
   assert(keys.length > 0, 'no world maps');
+  const readme = fs.readFileSync(path.join(repo, 'README.md'), 'utf8').match(/\*\*(\d+) real-world maps\*\*/);
+  assert(readme && +readme[1] === keys.length, 'README says ' + (readme && readme[1]) + ' real-world maps, WORLD_MAPS has ' + keys.length);
   for (const k of keys) {
     ctx.k = k; ctx.g = run(ctx, 'botGame(loadWorldMap(k), 99)');
     run(ctx, 'playStart(g); steps(g, 30)');

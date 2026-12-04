@@ -12,9 +12,6 @@
 __pycache__/
 *.pyc
 
-# test output
-tests/output/
-
 # OS files
 .DS_Store
 Thumbs.db
