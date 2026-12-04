@@ -79,7 +79,7 @@ body.in-menu #zoomctl { display: none; }
 #build button .nm { font-size: 12px; }
 #build button .pr { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--gold); font-weight: 700; }
 #build button.on .pr { color: #141414; }
-#build button.poor { opacity: 0.5; }
+#build button.poor { opacity: 0.8; background-image: linear-gradient(to right, rgba(224, 171, 52, 0.34) var(--fill, 0%), transparent var(--fill, 0%)); }
 
 #build button.on.poor { opacity: 0.75; }
 .bi { display: block; flex: none; }

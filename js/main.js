@@ -314,10 +314,33 @@ function setArmed(kind) {
   document.querySelectorAll('#build button').forEach(b => b.classList.toggle('on', b.dataset.kind === armed));
 }
 
+// Where a build click or preview lands: the cursor tile if it works, else the nearest tile that would
+// (a lack of gold does not count against it) within a reach that depends on the kind.
+const SNAP = { port: 6, mine: 6, siege: 4 };
+function snapTile(kind, i) {
+  if (!kind || i < 0 || !game.human.alive) return i;
+  const me = game.human, usable = t => { const w = game.canBuild(me, kind, t); return w === null || w === 'Not enough gold'; };
+  if (usable(i)) return i;
+  const reach = SNAP[kind] || 2, x0 = i % game.w, y0 = (i - x0) / game.w;
+  let best = -1, bd = reach * reach + 0.01;
+  if (kind === 'mine') {
+    for (const t of game.ores) { const d = (t % game.w - x0) ** 2 + (Math.floor(t / game.w) - y0) ** 2; if (d < bd && usable(t)) { bd = d; best = t; } }
+    return best >= 0 ? best : i;
+  }
+  for (let y = Math.max(0, y0 - reach); y <= Math.min(game.h - 1, y0 + reach); y++) {
+    for (let x = Math.max(0, x0 - reach); x <= Math.min(game.w - 1, x0 + reach); x++) {
+      const d = (x - x0) ** 2 + (y - y0) ** 2, t = y * game.w + x;
+      if (d < bd && game.owner[t] === me.id && usable(t)) { bd = d; best = t; }
+    }
+  }
+  return best >= 0 ? best : i;
+}
+
 function buildAt(i) {
   const me = game.human, kind = armed, why = game.canBuild(me, kind, i);
   if (why) {
     showMsg(tutorial && why.startsWith('Land just taken') ? "Pick land you've held a little longer" : why, 2.5);
+    setArmed(null); // a failed placement drops back to attack mode
     return;
   }
   game.build(me, kind, i);
@@ -327,11 +350,12 @@ function buildAt(i) {
 // ---- input ----
 
 function clickTile(clientX, clientY) {
-  if (mode !== 'game' || ended || paused) return;
+  if (mode !== 'game' || ended) return;
+  if (paused && (!armed || !el('pause').hidden)) return; // while paused only a build can be placed
   const i = renderer.tileAt(clientX, clientY);
   if (i < 0) return;
   const me = game.human;
-  if (armed) { if (me.alive) buildAt(i); return; }
+  if (armed) { if (me.alive) buildAt(snapTile(armed, i)); return; }
   if (game.phase === 'start') {
     const x = i % game.w, y = (i - x) / game.w;
     if (!game.spawn(me, x, y)) showMsg(game.isLand(i) ? 'Too close to another start.' : 'Pick land, not water.', 2);
@@ -341,8 +365,9 @@ function clickTile(clientX, clientY) {
   const target = game.owner[i];
   if (target === me.id) return;
   const troops = me.troops * share;
-  // Land that connects to ours is attacked over land; anything else needs a boat.
-  if (game.reachableByLand(me, i)) {
+  // Land on a landmass we already hold a piece of, and a player we touch, is attacked over land from
+  // anywhere on it; otherwise land that connects to ours is attacked over land; anything else needs a boat.
+  if ((game.ownsOnLandmass(me, game.map.landId[i]) && game.touches(me.id, target)) || game.reachableByLand(me, i)) {
     if (!game.launchAttack(me, target, troops)) showMsg(game.frontCount(me.id) >= game.rules.maxFronts ? `All ${game.rules.maxFronts} fronts are busy.` : tutorial && !game.touches(me.id, target) ? 'Grow until you touch that land first.' : 'Not enough troops to attack.', 2);
     return;
   }
@@ -430,7 +455,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
   }
   else if (BUILD_KEYS[e.key.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    if (!paused && !ended) setArmed(BUILD_KEYS[e.key.toLowerCase()]);
+    if (!ended) setArmed(BUILD_KEYS[e.key.toLowerCase()]);
   } else if (e.key >= '1' && e.key <= '5') setShare(SHARES[+e.key - 1]);
   else if (e.key === ' ' && !ended) { paused = !paused; e.preventDefault(); }
 });
@@ -510,6 +535,13 @@ function updateHud() {
       const pr = b.querySelector('.pr');
       if (pr.textContent !== t) pr.textContent = t;
       b.classList.toggle('poor', me.gold < price);
+      // Gold fill: how close the gold is to the price (none once affordable).
+      const frac = me.gold < price ? Math.max(0, me.gold / price) : 1, fs = `${(frac * 100).toFixed(1)}%`;
+      if (b.style.getPropertyValue('--fill') !== fs) b.style.setProperty('--fill', fs);
+      let ready = 'ready';
+      if (me.gold < price) { const rate = me.goldRate; ready = rate > 0 ? `ready in ${Math.ceil((price - me.gold) / rate)} s` : 'never'; }
+      const ttl = `${BUILD_NAMES[b.dataset.kind]} (${b.dataset.kind[0].toUpperCase()}), ${fmt(price)} gold: ${ready}`;
+      if (b.title !== ttl) b.title = ttl;
     });
   }
   el('growth').textContent = `+${fmt(growthPerSec(me.troops, cap))}/s`;
@@ -791,7 +823,7 @@ function frame(now) {
     el('start').textContent = `${game.human.spawned ? 'Click to move your start' : 'Click open land to place your start'}: ${Math.ceil(game.startLeft)}s`;
   }
   renderer.armed = mode === 'game' ? armed : null;
-  renderer.hoverTile = mouse.tile;
+  renderer.hoverTile = armed && mode === 'game' && mouse.tile >= 0 ? snapTile(armed, mouse.tile) : mouse.tile;
   renderer.hoverBld = mode === 'game' && inGame ? buildingNear(mouse.tile) : null;
   renderer.draw(dt);
   if (inGame) {
