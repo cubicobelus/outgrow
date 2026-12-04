@@ -270,16 +270,18 @@ class Renderer {
           for (let m = 0; m < 2; m++) {
             const e = Math.min(1, f * 1.6 - m * 0.25);
             if (e <= 0) continue;
-            const d = len * e, tail = Math.min(d, 6 * k);
+            const d = len * e, tail = Math.min(d, 12 * k);
             const ox = -uy * (m ? 2 : -2) * k, oy = ux * (m ? 2 : -2) * k;
-            ctx.strokeStyle = `rgba(255, 226, 140, ${0.9 * (1 - e * 0.4)})`; ctx.lineWidth = 1.6 * k; ctx.lineCap = 'round';
-            ctx.beginPath(); ctx.moveTo(x + ux * (d - tail) + ox, y + uy * (d - tail) + oy); ctx.lineTo(x + ux * d + ox, y + uy * d + oy); ctx.stroke();
+            ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(x + ux * (d - tail) + ox, y + uy * (d - tail) + oy); ctx.lineTo(x + ux * d + ox, y + uy * d + oy);
+            ctx.strokeStyle = 'rgba(14, 18, 26, 0.55)'; ctx.lineWidth = 4 * k; ctx.stroke();
+            ctx.strokeStyle = `rgba(255, 232, 150, ${0.95 * (1 - e * 0.3)})`; ctx.lineWidth = 2 * k; ctx.stroke();
             ctx.lineCap = 'butt';
           }
           // Hit puff on the boat: a tiny burst that grows and fades each volley.
           const hx = tx + ((n * 37) % 7 - 3) * k * 1.2, hy = ty + ((n * 53) % 7 - 3) * k * 1.2, pf = Math.min(1, f * 1.3);
-          ctx.fillStyle = `rgba(255, ${190 - 70 * pf}, 90, ${0.75 * (1 - pf)})`;
-          ctx.beginPath(); ctx.arc(hx, hy, (1.5 + 3.5 * pf) * k, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = `rgba(255, ${200 - 80 * pf}, 90, ${0.9 * (1 - pf)})`;
+          ctx.beginPath(); ctx.arc(hx, hy, (2.5 + 5 * pf) * k, 0, Math.PI * 2); ctx.fill();
         }
       }
     }
