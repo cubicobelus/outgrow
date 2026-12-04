@@ -63,7 +63,11 @@ body.in-menu #zoomctl { display: none; }
 #board .rt { margin-left: 8px; color: var(--dim); font-size: 12px; }
 #board .rt em { color: var(--gold); font-style: normal; }
 #board.full { display: block; max-height: calc(100vh - 150px); overflow-y: auto; pointer-events: auto; }
-#relBtn .sm { display: none; }
+#relBtn { display: none; }
+#relToggle { margin-top: -4px; padding: 1px 6px; font-size: 11px; color: var(--dim); text-align: center; cursor: pointer; user-select: none; border-top: 1px solid rgba(255,255,255,0.08); pointer-events: auto; opacity: 0.7; }
+#relToggle:hover, #relToggle.on { opacity: 1; color: var(--text, #fff); }
+#board.rel tr[data-p] { pointer-events: auto; }
+#board.rel tr[data-p]:hover td { background: rgba(255,255,255,0.06); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
 
 #bottom { bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; }
@@ -176,8 +180,8 @@ button.ghost:hover { background: var(--btn); }
   #build button .nm { display: none; }
   #board { display: none; }
   #board.full { display: block; width: 100%; max-height: 50vh; background: rgb(14, 21, 33); padding: 6px 8px; border-radius: 8px; box-sizing: border-box; }
-  #relBtn .lg { display: none; }
-  #relBtn .sm { display: inline; }
+  #relBtn:not([hidden]) { display: inline-block; }
+  #relToggle { display: none; }
   #bottom { justify-content: center; width: calc(100% - 20px); gap: 6px; padding: 8px; }
   #shares button { padding: 5px 7px; }
   #shares button b { margin-left: 3px; }

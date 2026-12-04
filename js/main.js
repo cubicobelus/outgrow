@@ -475,6 +475,14 @@ el('statsReset').addEventListener('click', () => {
 el('howBack').addEventListener('click', () => showScreen(howFrom));
 el('pauseBtn').addEventListener('click', () => setPaused(true));
 el('relBtn').addEventListener('click', () => setRelOpen(!relOpen));
+el('relToggle').addEventListener('click', () => setRelOpen(!relOpen));
+// Hover (or tap) a leaderboard row for the standing word and trade gold, in the #tip style.
+let rowTip = -1, rowX = 0, rowY = 0;
+el('board').addEventListener('pointerover', e => { const r = e.target.closest('tr[data-p]'); rowTip = r ? +r.dataset.p : -1; rowX = e.clientX; rowY = e.clientY; });
+el('board').addEventListener('pointermove', e => { rowX = e.clientX; rowY = e.clientY; });
+el('board').addEventListener('pointerleave', () => { rowTip = -1; });
+el('board').addEventListener('click', e => { const r = e.target.closest('tr[data-p]'); if (r && e.pointerType === 'touch') rowTip = rowTip === +r.dataset.p ? -1 : +r.dataset.p; });
+let tradingNow = new Set();
 el('pauseToggle').addEventListener('click', () => { if (!ended) paused = !paused; });
 el('resume').addEventListener('click', () => setPaused(false));
 el('restart').addEventListener('click', startMatch);
@@ -544,10 +552,12 @@ function updateHud() {
     const s = game.standing(me.id, p.id);
     return `<span class="rt">${game.relLabel(s)}${R.buildings && trading.has(p.id) ? ` <em>+${R.relTrade} gold</em>` : ''}</span>`;
   };
-  const row = (p, r) => `<tr${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}${note(p)}</td>` +
+  tradingNow = trading;
+  const row = (p, r) => `<tr data-p="${p.id}"${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}${note(p)}</td>` +
     `<td>${(p.tiles / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(p.troops)}</td></tr>`;
   const mine = alive.indexOf(me), top = full ? alive.length : 8;
   el('board').classList.toggle('full', full);
+  el('board').classList.toggle('rel', !!dip);
   const html = alive.slice(0, top).map((p, k) => row(p, k + 1)).join('') +
     (mine >= top ? (mine > top ? '<tr class="gap"><td></td><td>&middot;&middot;&middot;</td><td></td><td></td></tr>' : '') + row(me, mine + 1) : '');
   el('board').innerHTML = html;
@@ -557,7 +567,8 @@ function updateHud() {
 let relOpen = false;
 function setRelOpen(on) {
   if (mode !== 'game' || !game.rules.relations) on = false;
-  relOpen = on; el('relBtn').classList.toggle('on', on);
+  relOpen = on; el('relBtn').classList.toggle('on', on); el('relToggle').classList.toggle('on', on);
+  el('relToggle').innerHTML = on ? 'Relations &#9652;' : 'Relations &#9662;';
 }
 
 // Stats for the player under the mouse (a temporary aid): troops, cap, growth, land, fronts.
@@ -589,7 +600,21 @@ function buildingTip(b) {
 }
 
 function updateTip() {
-  const tip = el('tip'), o = mouse.tile >= 0 ? game.owner[mouse.tile] : NEUTRAL, bld = mode === 'game' ? buildingNear(mouse.tile) : null;
+  const tip = el('tip');
+  if (rowTip >= 0 && game.rules.relations && mode === 'game' && rowTip !== game.human.id && game.players[rowTip]) {
+    const q = game.players[rowTip], R = game.rules;
+    tip.innerHTML = `<b>${esc(q.name)}</b><div>${game.relLabel(game.standing(game.human.id, rowTip))}${tradingNow.has(rowTip) ? ` <span style="color:var(--gold)">+${R.relTrade} gold/s</span>` : ''}</div>`;
+    tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, rowX - w - 16) + 'px';
+    tip.style.top = Math.min(innerHeight - h - 8, rowY + 8) + 'px';
+    return;
+  }
+  return updateMapTip(tip);
+}
+
+function updateMapTip(tip) {
+  const o = mouse.tile >= 0 ? game.owner[mouse.tile] : NEUTRAL, bld = mode === 'game' ? buildingNear(mouse.tile) : null;
   if (bld) {
     tip.innerHTML = buildingTip(bld);
     tip.hidden = false;
@@ -775,7 +800,7 @@ function frame(now) {
   renderer.draw(dt);
   if (inGame) {
     updateHud(); updateTip();
-    el('relBtn').hidden = !game.rules.relations;
+    el('relBtn').hidden = !game.rules.relations; el('relToggle').hidden = !game.rules.relations;
   } else { el('tip').hidden = true; }
   requestAnimationFrame(frame);
 }
