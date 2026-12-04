@@ -107,6 +107,45 @@ function sore(game, p, q, cap) {
   return game.grudge(p, q.id) > 0.1 * cap || (game.rules.relations && game.standing(p.id, q.id) <= -game.rules.relHit);
 }
 
+// Diplomacy, played like a person at a table (all of it only with rules.relations):
+//  - answer a hit: whoever sent troops at us in the last RETAL.win seconds is the next player we open on
+//    (with probability RETAL.p[level]), and stays a favourite for two minutes;
+//  - leave calm neighbours be: an unprovoked player we stand well with is far less likely to be picked;
+//  - picking on a neutral or friendly neighbour needs a reason: it is much weaker, or we are boxed in.
+const RETAL = { calm: 5, bored: 70, win: 90, memory: 120, p: { easy: 0.7, medium: 0.9, hard: 0.9, expert: 0.8 } };
+// Seconds since q last sent troops at p (Infinity if never or too faint to count).
+function sinceHit(game, p, q, cap) {
+  const g = p.grudge && p.grudge[q.id];
+  return g && game.grudge(p, q.id) > 0.02 * cap ? game.time - g.t : Infinity;
+}
+// Weight for choosing q as a player to open on (1 with Diplomacy off).
+function regard(game, p, q, cap) {
+  if (!game.rules.relations) return 1;
+  const since = sinceHit(game, p, q, cap);
+  if (since < RETAL.memory) return since < 45 ? 10 : 5;
+  const s = game.standing(p.id, q.id);
+  return s > 0 ? 1 / (1 + s / 3) : 1; // no pile-on for a victim that never provoked us
+}
+// The neighbour to hit back at, if one hit us lately and we are not already attacking it.
+function avenger(game, p, near, cap) {
+  if (!game.rules.relations || game.rand() > (RETAL.p[p.botType] || 0.5)) return null;
+  let best = null, bs = RETAL.win;
+  for (const q of near) {
+    const t = sinceHit(game, p, q, cap);
+    if (t < bs && !game.sendingAt(p.id, q.id)) { best = q; bs = t; }
+  }
+  return best;
+}
+// Unprovoked: does opening on q (not provoked, standing at least RETAL.calm) have a reason?
+function reason(game, p, q, cap) {
+  if (!game.rules.relations || game.standing(p.id, q.id) < RETAL.calm || sinceHit(game, p, q, cap) < RETAL.memory) return true;
+  // Bored: nobody has fought us for a while, so a table of quiet neighbours does not stall forever.
+  let last = -1e9;
+  for (const o of game.players) if (o !== p) last = Math.max(last, game.lastHit(p.id, o.id));
+  if (game.time - last > RETAL.bored) return true;
+  return q.tiles < RELFINISH || q.troops < 0.3 * p.troops || p.troops >= 0.9 * cap && !game.touches(p.id, NEUTRAL);
+}
+
 const AVG_TERRAIN = 1.3; // rough average terrain multiplier, for estimates only
 
 function density(q) { return q.troops / Math.max(1, q.tiles); }
@@ -162,7 +201,7 @@ function tryBoat(game, p, share, war) {
   p.nextBoat = game.time + 2 + game.rand() * 5;
   if (game.neutralLeft() > 0 && !(game.boats.some(b => b.target === NEUTRAL) && game.rand() < 0.7) && game.sendBoat(p, NEUTRAL, null, p.troops * share)) return true;
   if (!war) return false;
-  const others = game.players.filter(q => q.alive && q.spawned && q !== p && !spares(game, p, q)).sort((a, b) => a.troops - b.troops);
+  const others = game.players.filter(q => q.alive && q.spawned && q !== p && !spares(game, p, q) && reason(game, p, q, game.capOf(p))).sort((a, b) => a.troops - b.troops);
   return others.some(q => !(game.boats.some(b => b.target === q.id) && game.rand() < 0.6) && game.sendBoat(p, q.id, null, p.troops * war));
 }
 
@@ -361,6 +400,16 @@ function botThink(game, p) {
     // A neighbour that sent troops at us lately is the likelier target.
     const sores = near.filter(q => sore(game, p, q, cap));
     if (sores.length && game.rand() < 0.5) target = sores[Math.floor(game.rand() * sores.length)];
+    if (game.rules.relations) {
+      // Weighted pick: thin-defended (low density) neighbours first, scaled by how we regard each.
+      const w = near.map(q => regard(game, p, q, cap) / (T.pick === 'random' ? 1 : Math.max(0.05, density(q))));
+      let x = game.rand() * w.reduce((a, b) => a + b, 0), i = 0;
+      while (i < near.length - 1 && (x -= w[i]) > 0) i++;
+      target = near[i];
+      const av = avenger(game, p, near, cap);
+      if (av) target = av;
+      else if (!reason(game, p, target, cap)) target = null;
+    }
     if (spares(game, p, target)) target = near.filter(q => q !== game.human && game.standing(p.id, q.id) <= 0).reduce((a, b) => (!a || density(b) < density(a) ? b : a), null);
   }
   const open = game.touches(p.id, NEUTRAL);
@@ -381,7 +430,7 @@ function blunder(game, p, r) {
   const near = neighbourIds(game, p);
   if (k < 0.7 && near.length) {
     const big = near.reduce((a, b) => (b.troops > a.troops ? b : a));
-    if (spares(game, p, big)) { p.nextThink = game.time + 5 + r() * 10; return; }
+    if (spares(game, p, big) || !reason(game, p, big, game.capOf(p))) { p.nextThink = game.time + 5 + r() * 10; return; }
     game.launchAttack(p, big.id, p.troops * (0.2 + r() * 0.2));
     return;
   }
@@ -401,10 +450,11 @@ function chaosThink(game, p, T) {
   const near = neighbourIds(game, p);
   if (near.length && r() < T.hit) {
     const cap = game.capOf(p), sores = near.filter(q => sore(game, p, q, cap));
-    const who = sores.length && r() < 0.5 ? sores : near;
+    const av = avenger(game, p, near, cap);
+    const who = av ? [av] : sores.length && r() < 0.5 ? sores : near;
     const hitShare = T.hitShare[0] + (share - 0.1) / 0.7 * (T.hitShare[1] - T.hitShare[0]);
     const q = who[Math.floor(r() * who.length)];
-    if (!spares(game, p, q)) { game.launchAttack(p, q.id, p.troops * hitShare); return; }
+    if (!spares(game, p, q) && (av || reason(game, p, q, cap))) { game.launchAttack(p, q.id, p.troops * hitShare); return; }
   }
   if (game.touches(p.id, NEUTRAL)) { game.launchAttack(p, NEUTRAL, p.troops * share); return; }
   if (r() < 0.3) tryBoat(game, p, share, share);
@@ -426,7 +476,7 @@ function patientThink(game, p, E) {
   // Snipe: a neighbour that just emptied itself is nearly as cheap as open land.
   for (const q of near) {
     const cost = estCost(game, p, q);
-    if (busy(q.id) || cost > E.snipe * openCost || spares(game, p, q)) continue;
+    if (busy(q.id) || cost > E.snipe * openCost || spares(game, p, q) || !reason(game, p, q, cap)) continue;
     const need = wipeCost(game, p, q) * 1.2, send = Math.min(p.troops - guard, need);
     // A snipe that does not finish the target must be worth the growth the troops would have produced.
     const lost = E.horizon ? Math.max(0, growthPerSec(p.troops, cap) - growthPerSec(p.troops - send, cap)) * E.horizon : 0;
@@ -456,6 +506,7 @@ function patientThink(game, p, E) {
     const out = [];
     for (const q of targets) {
       if ((p.cool && p.cool[q.id]) > game.time || busy(q.id) || spares(game, p, q)) continue;
+      const unprovoked = !reason(game, p, q, cap);
       let best = null;
       const tile = E.exact ? frontCost(game, p, q) : null;
       let fuzz = 1 + E.noise * (game.rand() * 2 - 1);
@@ -466,11 +517,12 @@ function patientThink(game, p, E) {
       for (const share of E.chip || relaxed ? [0.08, 0.15, 0.3, 0.5, 0.7] : [0.3, 0.5, 0.7]) {
         const pl = plan(game, p, q, share, near.includes(q) ? near : [...near, q], tile, E.crowdK);
         const small = q.tiles <= E.cleanup * game.landTiles;
+        if (unprovoked && !pl.wipes) continue; // no reason to start on a calm neighbour
         if (!relaxed && !pl.wipes && !small && (x < E.minX || (share < 0.3 && x < E.chipFrom))) continue;
         if (!relaxed && !pl.wipes && !small && lostGrowth(pl.send) / (tile || estCost(game, p, q)) > pl.gain * E.netMin) continue;
         if (pl.safe < E.safety * L.safety * (relaxed ? 0.6 : 1 + E.patience * deficit) || (pl.gain < E.minGain && !pl.wipes && !relaxed && q.tiles > E.cleanup * game.landTiles)) continue;
         // Land gained, doubled for a wipe-out, and more for hitting a rival that is a real contender.
-        const score = pl.gain * (pl.wipes ? 2 : 1) * (1 + E.rival * q.tiles / top) * (1 + E.grudge * Math.min(1, game.grudge(p, q.id) / (0.25 * cap))) * (game.rules.relations ? 1 + 0.3 * Math.max(0, -game.standing(p.id, q.id)) / 100 : 1) * fuzz;
+        const score = pl.gain * (pl.wipes ? 2 : 1) * (1 + E.rival * q.tiles / top) * (1 + E.grudge * Math.min(1, game.grudge(p, q.id) / (0.25 * cap))) * (game.rules.relations ? 1 + 0.3 * Math.max(0, -game.standing(p.id, q.id)) / 100 : 1) * regard(game, p, q, cap) * fuzz;
         if (!best || score > best.score) best = { q, score, send: pl.send, wipes: pl.wipes };
       }
       if (best) out.push(best);
@@ -537,6 +589,11 @@ function patientThink(game, p, E) {
     p.nextSea = game.time + 2 + game.rand() * 4;
     const sea = choose(game.players.filter(q => q.alive && q.spawned && q !== p && !near.includes(q)), full);
     if (sea.length && (!land.length || sea[0].score * 0.7 > land[0].score) && sea.some(o => game.sendBoat(p, o.q.id, null, o.send))) return;
+  }
+  if (land.length && game.rules.relations) {
+    // Answer a hit: the player that hit us lately goes first (Expert may still weigh numbers).
+    const av = avenger(game, p, near, cap), o = av && land.find(o => o.q === av);
+    if (o) land.unshift(o);
   }
   if (land.length) { strike(land[0]); return; }
   // Nothing worth taking by land: weigh every other player across the sea the same way.
