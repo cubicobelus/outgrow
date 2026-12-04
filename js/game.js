@@ -775,7 +775,8 @@ class Game {
     const R = this.rules, base = R['price' + kind[0].toUpperCase() + kind.slice(1)];
     if (kind === 'siege') return Math.round(base * Math.pow(R.siegeGrowth, p.built.siege || 0));
     let n = 0;
-    for (const b of this.buildings) if (b.kind === kind && b.owner === p.id) n++;
+    // Only buildings p built itself and still holds raise the price; captured ones do not.
+    for (const b of this.buildings) if (b.kind === kind && b.owner === p.id && b.by === p.id) n++;
     return Math.round(base * Math.pow(R.priceGrowth, n));
   }
 
@@ -837,7 +838,7 @@ class Game {
     p.gold -= this.price(p, kind);
     p.built[kind] = (p.built[kind] || 0) + 1;
     const x = tile % this.w, y = (tile - x) / this.w, doneAt = this.time + this.rules.buildTime;
-    const b = { id: this.nextBuildingId++, kind, owner: p.id, tile, x, y, done: false, doneAt,
+    const b = { id: this.nextBuildingId++, kind, owner: p.id, by: p.id, tile, x, y, done: false, doneAt,
       until: kind === 'siege' ? doneAt + this.rules.siegeTime : null, ship: null };
     this.buildings.push(b);
     this.buildingMap.set(tile, b);

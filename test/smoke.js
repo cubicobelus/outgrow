@@ -671,6 +671,22 @@ check('relations: a hit ripples to third parties by relRipple x relHit (friends 
   return 'friend ' + d[0].toFixed(2) + ', enemy +' + d[1].toFixed(2) + ', neutral ' + d[2];
 });
 
+check('buildings: capturing a City does not raise your next City price; building one does', () => {
+  const r = rb(`(function () {
+    const g = duel({ gapCity: 1 }), h = g.players[0], b = g.players[1], theirs = T(g, g.cx + 6, g.cy);
+    const p0 = g.price(h, 'city');
+    g.build(b, 'city', theirs); steps(g, 5.5); calm(g);
+    g.setOwner(theirs, 0);
+    const held = g.buildingAt(theirs), p1 = g.price(h, 'city');
+    g.build(h, 'city', T(g, g.cx - 6, g.cy)); const p2 = g.price(h, 'city');
+    return { p0, p1, p2, kept: !!held && held.owner === 0 };
+  })()`);
+  assert(r.kept, 'the City was not captured');
+  assert(r.p1 === r.p0, 'captured City raised the price: ' + r.p0 + ' -> ' + r.p1);
+  assert(r.p2 > r.p1, 'building a City did not raise the price: ' + r.p1 + ' -> ' + r.p2);
+  return r.p0 + ' -> ' + r.p1 + ' (captured) -> ' + r.p2 + ' (built)';
+});
+
 // ---- Capital (rules.capital): one free building per player when the start window ends.
 check('capital: every spawned player gets one on the start tile when the start ends; none before', () => {
   const r = rb(`(function () {
