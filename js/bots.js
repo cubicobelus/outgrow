@@ -112,7 +112,7 @@ function sore(game, p, q, cap) {
 //    (with probability RETAL.p[level]), and stays a favourite for two minutes;
 //  - leave calm neighbours be: an unprovoked player we stand well with is far less likely to be picked;
 //  - picking on a neutral or friendly neighbour needs a reason: it is much weaker, or we are boxed in.
-const RETAL = { calm: 5, bored: 70, win: 90, memory: 120, p: { easy: 0.7, medium: 0.9, hard: 0.9, expert: 0.8 } };
+const RETAL = { calm: 25, win: 90, memory: 120, p: { easy: 0.7, medium: 0.9, hard: 0.9, expert: 0.8 } };
 // Seconds since q last sent troops at p (Infinity if never or too faint to count).
 function sinceHit(game, p, q, cap) {
   const g = p.grudge && p.grudge[q.id];
@@ -124,7 +124,7 @@ function regard(game, p, q, cap) {
   const since = sinceHit(game, p, q, cap);
   if (since < RETAL.memory) return since < 45 ? 10 : 5;
   const s = game.standing(p.id, q.id);
-  return s > 0 ? 1 / (1 + s / 3) : 1; // no pile-on for a victim that never provoked us
+  return s > 0 ? 1 / (1 + s / 3) : 1 + Math.min(2, -s / 30);
 }
 // The neighbour to hit back at, if one hit us lately and we are not already attacking it.
 function avenger(game, p, near, cap) {
@@ -139,10 +139,6 @@ function avenger(game, p, near, cap) {
 // Unprovoked: does opening on q (not provoked, standing at least RETAL.calm) have a reason?
 function reason(game, p, q, cap) {
   if (!game.rules.relations || game.standing(p.id, q.id) < RETAL.calm || sinceHit(game, p, q, cap) < RETAL.memory) return true;
-  // Bored: nobody has fought us for a while, so a table of quiet neighbours does not stall forever.
-  let last = -1e9;
-  for (const o of game.players) if (o !== p) last = Math.max(last, game.lastHit(p.id, o.id));
-  if (game.time - last > RETAL.bored) return true;
   return q.tiles < RELFINISH || q.troops < 0.3 * p.troops || p.troops >= 0.9 * cap && !game.touches(p.id, NEUTRAL);
 }
 
