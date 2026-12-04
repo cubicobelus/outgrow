@@ -294,10 +294,70 @@ class Renderer {
     return out;
   }
 
+  // Other players' trade, much fainter than the human's: port pairs and friend pairs, recomputed ~3x a second.
+  othersTrade() {
+    const g = this.game, now = performance.now(), c = this._ot;
+    if (c && c.game === g && now - c.t < 350) return c;
+    const R = g.rules, out = { game: g, t: now, ports: [], friends: [] }, hid = g.human ? g.human.id : -1;
+    this._ot = out;
+    if (R.buildings) {
+      const bs = g.buildings, buf = [];
+      for (let i = 0; i < bs.length; i++) {
+        const b = bs[i];
+        if (b.kind !== 'port' || !b.done || b.owner === hid) continue;
+        for (const c2 of this.portPartners(b, buf)) {
+          if (c2.owner === hid) continue;
+          const j = bs.indexOf(c2);
+          if (j < i && c2.owner !== hid) { // already drawn from c2's side if c2 lists b too
+            const back = this.portPartners(c2, []);
+            if (back.includes(b)) continue;
+          }
+          out.ports.push([b.x, b.y, c2.x, c2.y]);
+        }
+      }
+    }
+    if (R.relations) {
+      const main = {};
+      for (const l of this.labels()) if (l.main) main[l.owner] = l;
+      const done = new Set();
+      for (const p of g.players) {
+        if (!p.alive || !p.spawned || p.id === hid || !p.nbrs || !main[p.id]) continue;
+        const fr = [...p.nbrs].filter(o => o !== hid && g.players[o].alive && main[o] && g.standing(p.id, o) >= R.relFriend)
+          .sort((a, b) => g.standing(p.id, b) - g.standing(p.id, a)).slice(0, R.relTradeMax);
+        for (const o of fr) {
+          const key = Math.min(p.id, o) * 1000 + Math.max(p.id, o);
+          if (done.has(key)) continue;
+          done.add(key);
+          out.friends.push([main[p.id].x, main[p.id].y, main[o].x, main[o].y]);
+        }
+      }
+    }
+    return out;
+  }
+
+  drawOthersTrade() {
+    const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, W = this.canvas.width, H = this.canvas.height;
+    const t = this.othersTrade();
+    if (!t.ports.length && !t.friends.length) return;
+    const seen = (ax, ay, bx, by) => !(Math.max(ax, bx) < 0 || Math.min(ax, bx) > W || Math.max(ay, by) < 0 || Math.min(ay, by) > H);
+    const line = (l, dash) => {
+      const ax = v.x + (l[0] + 0.5) * v.scale, ay = v.y + (l[1] + 0.5) * v.scale, bx = v.x + (l[2] + 0.5) * v.scale, by = v.y + (l[3] + 0.5) * v.scale;
+      if (!seen(ax, ay, bx, by)) return;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    };
+    ctx.lineWidth = 1.2 * k; ctx.strokeStyle = 'rgba(255, 213, 74, 0.17)';
+    ctx.setLineDash([4 * k, 7 * k]); ctx.lineDashOffset = -performance.now() / 250 * k;
+    for (const l of t.ports) line(l);
+    ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    ctx.strokeStyle = 'rgba(255, 213, 74, 0.11)';
+    for (const l of t.friends) line(l);
+  }
+
   // Trade lines: the human's ports to their partners, and gold flowing between friends. Faint by design.
   drawTrade() {
     const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, h = g.human;
     if (!h || !h.alive || !g.rules.buildings && !g.rules.relations) return;
+    this.drawOthersTrade();
     const W = this.canvas.width, H = this.canvas.height, now = performance.now();
     const sx = b => v.x + (b.x + 0.5) * v.scale, sy = b => v.y + (b.y + 0.5) * v.scale;
     const seen = (ax, ay, bx, by) => !(Math.max(ax, bx) < 0 || Math.min(ax, bx) > W || Math.max(ay, by) < 0 || Math.min(ay, by) > H);

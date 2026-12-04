@@ -23,10 +23,9 @@
 
 <div id="side" class="panel">
   <table id="board"></table>
-  <div id="relToggle" role="button" tabindex="0" title="Relations with other players (L)" hidden>Relations &#9662;</div>
   <div class="side-row">
     <div id="speeds" class="seg"><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button><button data-speed="8">8x</button><button data-speed="16">16x</button></div>
-    <button id="relBtn" title="Relations with other players (L)">Rel</button>
+    <button id="relBtn" title="Show or hide the leaderboard">Board</button>
     <button id="pauseToggle" title="Pause or resume (Space)">Pause</button>
     <button id="pauseBtn" title="Menu (Esc)">Menu</button>
   </div>
@@ -102,7 +101,7 @@
           <span data-icon="barracks"></span><span><b>Barracks</b> <kbd>B</kbd> adds troops every second, never past your cap</span>
         </div>
         <p class="dim">Pick a building, then click your land. New land is too fresh to build on for 20 seconds. <kbd>Esc</kbd> or a right click cancels. Hover a building to see its range; gold lines show trade.</p></section>
-      <section><h3>Diplomacy</h3><p>An optional rule, off by default (switch it on in Rules before you play). You have a <b>standing</b> with every player, shown as a bar by their name on the leaderboard. It grows on a quiet shared border and drops when either side attacks; friends of someone you attack think less of you. Friends trade gold with you and mostly leave you alone. <kbd>L</kbd> shows everyone in full.</p></section>
+      <section><h3>Diplomacy</h3><p>An optional rule, off by default (switch it on in Rules before you play). You have a <b>standing</b> with every player, shown as a bar by their name on the leaderboard. It grows on a quiet shared border and drops when either side attacks; friends of someone you attack think less of you. Friends trade gold with you and mostly leave you alone. Hover a player on the board or the map to see your relation.</p></section>
       <section><h3>Terrain</h3>
         <div class="chips">
           <span><i style="background:rgb(150,178,104)"></i>Plains &times;1</span>
@@ -127,7 +126,6 @@
           <span>Drag, arrow keys</span><span>Move the map</span>
           <span><kbd>Space</kbd></span><span>Pause</span>
           <span><kbd>C</kbd> <kbd>F</kbd> <kbd>M</kbd> <kbd>P</kbd> <kbd>S</kbd></span><span>Pick a building</span>
-          <span><kbd>L</kbd></span><span>Relations panel</span>
           <span><kbd>Esc</kbd></span><span>Menu (or cancel a building)</span>
         </div>
         <p class="dim">Panels never block the map: click straight through them.</p></section>

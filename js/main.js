@@ -68,7 +68,7 @@ function load(lineup, human) {
   renderer = new Renderer(canvas, game);
   renderer.resize();
   ended = false; watching = false; paused = false; acc = 0; warned = new Set();
-  relOpen = false; el('relBtn').classList.remove('on');
+  el('board').classList.remove('show'); el('relBtn').classList.remove('on');
   setArmed(null);
   if (setup.map === 'random' && human) showMsg(`Random map: ${MAP_INFO.find(m => m.id === id).name}`, 4);
   else showMsg('', 0);
@@ -428,7 +428,7 @@ window.addEventListener('keydown', e => {
   else if (e.key.startsWith('Arrow')) {
     renderer.panBy(e.key === 'ArrowLeft' ? 80 : e.key === 'ArrowRight' ? -80 : 0, e.key === 'ArrowUp' ? 80 : e.key === 'ArrowDown' ? -80 : 0);
     e.preventDefault();
-  } else if (e.key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey && !e.altKey) setRelOpen(!relOpen);
+  }
   else if (BUILD_KEYS[e.key.toLowerCase()] && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (!paused && !ended) setArmed(BUILD_KEYS[e.key.toLowerCase()]);
   } else if (e.key >= '1' && e.key <= '5') setShare(SHARES[+e.key - 1]);
@@ -474,8 +474,7 @@ el('statsReset').addEventListener('click', () => {
 });
 el('howBack').addEventListener('click', () => showScreen(howFrom));
 el('pauseBtn').addEventListener('click', () => setPaused(true));
-el('relBtn').addEventListener('click', () => setRelOpen(!relOpen));
-el('relToggle').addEventListener('click', () => setRelOpen(!relOpen));
+el('relBtn').addEventListener('click', () => el('relBtn').classList.toggle('on', el('board').classList.toggle('show')));
 // Hover (or tap) a leaderboard row for the standing word and trade gold, in the #tip style.
 let rowTip = -1, rowX = 0, rowY = 0;
 el('board').addEventListener('pointerover', e => { const r = e.target.closest('tr[data-p]'); rowTip = r ? +r.dataset.p : -1; rowX = e.clientX; rowY = e.clientY; });
@@ -534,8 +533,8 @@ function updateHud() {
   // Top 8 by land with their rank; the human's own row is added below when outside the top 8.
   const alive = game.players.filter(p => p.alive && p.spawned).sort((a, b) => b.tiles - a.tiles);
   // Diplomacy: a small standing bar after each other player's name (red -100, grey 0, green +100);
-  // the expanded board (button or L) lists everyone with the standing word and trade gold.
-  const R = game.rules, dip = R.relations, full = dip && relOpen;
+  // the layout never changes; hovering a row shows the standing word and trade gold.
+  const R = game.rules, dip = R.relations;
   const trading = new Set();
   if (dip && me.nbrs) {
     [...me.nbrs].filter(o => game.players[o].alive && game.standing(me.id, o) >= R.relFriend)
@@ -547,28 +546,14 @@ function updateHud() {
     const c = s < 0 ? [g + (224 - g) * k, g - (g - 83) * k, g - (g - 63) * k] : [g - (g - 76) * k, g + (196 - g) * k, g - (g - 106) * k];
     return `<span class="rm" title="${game.relLabel(s)}"><i style="background:rgb(${c.map(Math.round)})"></i></span>`;
   };
-  const note = p => {
-    if (!full || p === me) return '';
-    const s = game.standing(me.id, p.id);
-    return `<span class="rt">${game.relLabel(s)}${R.buildings && trading.has(p.id) ? ` <em>+${R.relTrade} gold</em>` : ''}</span>`;
-  };
   tradingNow = trading;
-  const row = (p, r) => `<tr data-p="${p.id}"${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}${note(p)}</td>` +
+  const row = (p, r) => `<tr data-p="${p.id}"${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}</td>` +
     `<td>${(p.tiles / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(p.troops)}</td></tr>`;
-  const mine = alive.indexOf(me), top = full ? alive.length : 8;
-  el('board').classList.toggle('full', full);
+  const mine = alive.indexOf(me), top = 8;
   el('board').classList.toggle('rel', !!dip);
   const html = alive.slice(0, top).map((p, k) => row(p, k + 1)).join('') +
     (mine >= top ? (mine > top ? '<tr class="gap"><td></td><td>&middot;&middot;&middot;</td><td></td><td></td></tr>' : '') + row(me, mine + 1) : '');
   el('board').innerHTML = html;
-}
-
-// ---- Diplomacy (key L or the Relations button): expands the leaderboard to every player with standing words ----
-let relOpen = false;
-function setRelOpen(on) {
-  if (mode !== 'game' || !game.rules.relations) on = false;
-  relOpen = on; el('relBtn').classList.toggle('on', on); el('relToggle').classList.toggle('on', on);
-  el('relToggle').innerHTML = on ? 'Relations &#9652;' : 'Relations &#9662;';
 }
 
 // Stats for the player under the mouse (a temporary aid): troops, cap, growth, land, fronts.
@@ -613,6 +598,16 @@ function updateTip() {
   return updateMapTip(tip);
 }
 
+// Diplomacy: your standing with a player, coloured like the leaderboard bar, and whether you trade.
+function relRow(q) {
+  const R = game.rules, h = game.human;
+  if (!R.relations || !h || q === h) return '';
+  const s = game.standing(h.id, q.id), k = Math.abs(s) / 100, g = 150;
+  const c = s < 0 ? [g + (224 - g) * k, g - (g - 83) * k, g - (g - 63) * k] : [g - (g - 76) * k, g + (196 - g) * k, g - (g - 106) * k];
+  return `<div class="r"><span>Relation</span><span style="color:rgb(${c.map(Math.round)})">${game.relLabel(s)} (${Math.round(s)})</span></div>` +
+    (tradingNow.has(q.id) ? `<div class="r"><span></span><span style="color:var(--gold)">trades +${R.relTrade} gold/s</span></div>` : '');
+}
+
 function updateMapTip(tip) {
   const o = mouse.tile >= 0 ? game.owner[mouse.tile] : NEUTRAL, bld = mode === 'game' ? buildingNear(mouse.tile) : null;
   if (bld) {
@@ -631,7 +626,7 @@ function updateMapTip(tip) {
     row('Growth', `+${fmt(growthPerSec(q.troops, cap))}/s`) +
     row('Land', `${q.tiles} (${(q.tiles / game.landTiles * 100).toFixed(1)}%)`) +
     row('Troops per tile', (q.troops / Math.max(1, q.tiles)).toFixed(1)) +
-    row('Fronts', `${game.frontCount(q.id)} / ${game.rules.maxFronts}`);
+    row('Fronts', `${game.frontCount(q.id)} / ${game.rules.maxFronts}`) + relRow(q);
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = Math.min(innerWidth - w - 8, mouse.x + 16) + 'px';
@@ -800,7 +795,7 @@ function frame(now) {
   renderer.draw(dt);
   if (inGame) {
     updateHud(); updateTip();
-    el('relBtn').hidden = !game.rules.relations; el('relToggle').hidden = !game.rules.relations;
+    el('relBtn').hidden = !game.rules.relations;
   } else { el('tip').hidden = true; }
   requestAnimationFrame(frame);
 }
