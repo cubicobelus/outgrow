@@ -500,12 +500,19 @@ el('statsReset').addEventListener('click', () => {
 el('howBack').addEventListener('click', () => showScreen(howFrom));
 el('pauseBtn').addEventListener('click', () => setPaused(true));
 el('relBtn').addEventListener('click', () => el('relBtn').classList.toggle('on', el('board').classList.toggle('show')));
-// Hover (or tap) a leaderboard row for the standing word and trade gold, in the #tip style.
+// Hover a leaderboard row for the standing word and trade gold, in the #tip style.
 let rowTip = -1, rowX = 0, rowY = 0;
-el('board').addEventListener('pointerover', e => { const r = e.target.closest('tr[data-p]'); rowTip = r ? +r.dataset.p : -1; rowX = e.clientX; rowY = e.clientY; });
-el('board').addEventListener('pointermove', e => { rowX = e.clientX; rowY = e.clientY; });
-el('board').addEventListener('pointerleave', () => { rowTip = -1; });
-el('board').addEventListener('click', e => { const r = e.target.closest('tr[data-p]'); if (r && e.pointerType === 'touch') rowTip = rowTip === +r.dataset.p ? -1 : +r.dataset.p; });
+// The board lets clicks through to the map (panels never block it), so the row under the pointer is found
+// by position rather than by pointer events on the rows.
+window.addEventListener('pointermove', e => {
+  rowTip = -1;
+  if (e.pointerType === 'touch') return;
+  for (const r of el('board').querySelectorAll('tr[data-p]')) {
+    const b = r.getBoundingClientRect(), on = e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
+    r.classList.toggle('hov', on);
+    if (on) { rowTip = +r.dataset.p; rowX = e.clientX; rowY = e.clientY; }
+  }
+});
 let tradingNow = new Set();
 el('pauseToggle').addEventListener('click', () => { if (!ended) paused = !paused; });
 el('resume').addEventListener('click', () => setPaused(false));
