@@ -25,7 +25,7 @@ The game keeps your lifetime stats and whether you finished the tutorial in your
   Open land next to a rival costs extra, and land someone owns costs more the more troops they hold per tile.
 - **Gold and buildings:** your land earns gold. Pick a building in the build bar or by its key, then click your own land:
   **City** (**C**, more troop cap and gold), **Fort** (**F**, your land nearby costs attackers more), **Mine** (**M**, gold, only on ore gems),
-  **Port** (**P**, gold, more with other ports on the same sea; its ship wears down enemy boats), **Siege camp** (**S**, enemy land nearby
+  **Port** (**P**, gold, more with other ports on the same sea; its warship guards the coast near it, fights enemy warships and wears down boats; your boats sail from it), **Siege camp** (**S**, enemy land nearby
   defends weakly for a while) or **Barracks** (**B**, adds troops every second, never past your cap). Building on land you took in the last
   20 seconds takes twice as long. Each copy of a building costs more than the last. A Fort or Siege camp is lost if its tile is taken;
   the others change hands with it. **Esc** or a right click cancels.

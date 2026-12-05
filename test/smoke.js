@@ -368,6 +368,135 @@ check('buildings: a Port ship sinks a small boat and only weakens a big one', ()
   return 'big boat lost ' + r.hurt.toFixed(0) + ' troops in 3 s';
 });
 
+// P53: Port warships guard the coast and fight each other. Ports are placed directly (done, ship afloat) so the
+// setups are exact; shipSpeed 0 keeps ships where the test puts them.
+rb(`
+  function fakePort(g, owner, tile) {
+    const h = g.portHome(tile), b = { id: g.nextBuildingId++, kind: 'port', owner, by: owner, tile, x: tile % g.w, y: Math.floor(tile / g.w),
+      done: true, doneAt: g.time, until: null, ship: { tile: h, x: h % g.w, y: Math.floor(h / g.w), target: null, hp: g.rules.shipHp, downUntil: null } };
+    g.buildings.push(b); return b;
+  }
+  // A coast land tile with a port home, other than 'not', within 'lo'..'hi' tiles of tile 'from' (any distance when hi is 0).
+  function coastNear(g, from, lo, hi, not) {
+    const fx = from % g.w, fy = Math.floor(from / g.w);
+    for (let i = 0; i < g.w * g.h; i++) {
+      if (i === not || !g.isLand(i) || g.portHome(i) < 0) continue;
+      const d = Math.hypot(i % g.w - fx, Math.floor(i / g.w) - fy);
+      if (d >= lo && (!hi || d <= hi)) return i;
+    }
+    return -1;
+  }
+  // A human boat (target 1) that lands at once on a beach of the sea tile where player 1's port ship sits. Returns [boat, land].
+  function landing(g, b1) {
+    const w = b1.ship.tile; let land = -1;
+    for (const j of g.neighbors(w)) if (g.isLand(j) && j !== b1.tile) { land = j; break; }
+    g.setOwner(land, 1);
+    g.players[0].troops = 1e5;
+    const boat = { owner: 0, target: 1, troops: 1e5, path: [w], pos: 0, land };
+    g.boats.push(boat); return [boat, land];
+  }
+`);
+
+check('ports: an afloat hostile warship near the landing sinks the boat, a downed ship or portGuard false does not', () => {
+  const r = rb(`(function () {
+    const out = {};
+    for (const mode of ['guard', 'down', 'off']) {
+      const [g, t] = coast(mode === 'off' ? { portGuard: false } : {});
+      const t1 = coastNear(g, t, 4, 12, t), b1 = fakePort(g, 1, t1);
+      if (mode === 'down') { b1.ship.downUntil = g.time + 50; b1.ship.hp = 0; }
+      const [boat, land] = landing(g, b1), before = g.splashes.length;
+      g.step();
+      out[mode] = { owner: g.owner[land], gone: g.boats.indexOf(boat) < 0, splash: g.splashes.length - before, g: !!g.guarded(0, land, b1.ship.tile) };
+    }
+    return out;
+  })()`);
+  assert(r.guard.owner === 1 && r.guard.gone && r.guard.splash === 1 && r.guard.g, 'guarded landing was not sunk: ' + JSON.stringify(r.guard));
+  assert(r.down.owner === 0 && r.down.gone && !r.down.g, 'landed boat should win when the ship is down: ' + JSON.stringify(r.down));
+  assert(r.off.owner === 0 && !r.off.g, 'landed boat should win with portGuard false: ' + JSON.stringify(r.off));
+  return 'sunk when guarded; lands when ship down or guard off';
+});
+
+check('ports: two hostile ships hurt each other, the defender wins and the loser is back after shipRespawn', () => {
+  const r = rb(`(function () {
+    const [g, t] = coast(); g.rules.shipSpeed = 0;
+    const a = fakePort(g, 0, t), s = a.ship;
+    const tb = coastNear(g, s.tile, 30, 0, -1), b = fakePort(g, 1, tb), q = b.ship;
+    // The enemy ship sits two tiles from ours (inside our range, outside its own).
+    const near = [...g.seaSteps(s.tile)].find(j => j !== s.tile);
+    q.tile = near; q.x = near % g.w; q.y = Math.floor(near / g.w);
+    const o = { dist: Math.hypot(q.x - s.x, q.y - s.y), far: Math.hypot(q.x - b.x, q.y - b.y) };
+    g.step(); o.lostA = g.rules.shipHp - s.hp; o.lostB = g.rules.shipHp - q.hp;
+    let n = 0; while (q.downUntil === null && n++ < 400) g.step();
+    o.aHp = s.hp; o.bDown = q.downUntil !== null; o.aDown = s.downUntil !== null; o.splash = g.splashes.length;
+    const until = q.downUntil; steps(g, g.rules.shipRespawn + 1);
+    o.back = q.downUntil === null && q.hp === g.rules.shipHp && q.tile === g.portHome(b.tile); o.until = until - g.time;
+    return o;
+  })()`);
+  assert(r.dist <= 3 && r.far > 25, 'bad setup ' + JSON.stringify(r));
+  assert(r.lostA > 0 && r.lostB > 0, 'both ships should lose health: ' + r.lostA + ', ' + r.lostB);
+  assert(Math.abs(r.lostB / r.lostA - 1.5) < 1e-6, 'home advantage: B lost ' + r.lostB + ' vs A ' + r.lostA);
+  assert(r.bDown && !r.aDown && r.aHp > 0 && r.splash >= 1, 'defender should win: ' + JSON.stringify(r));
+  assert(r.back, 'sunk ship should be back at its port with full health');
+  return 'loser sunk, defender left with ' + r.aHp.toFixed(0) + ' hp, loser back after respawn';
+});
+
+check('ports: Friendly standing under Diplomacy stops ship fights and landing sinkings', () => {
+  const r = rb(`(function () {
+    const [g, t] = coast({ relations: true }); g.rules.shipSpeed = 0;
+    g.addStanding(0, 1, 90);
+    const a = fakePort(g, 0, t), s = a.ship, tb = coastNear(g, s.tile, 30, 0, -1), b = fakePort(g, 1, tb), q = b.ship;
+    const t1 = coastNear(g, t, 4, 12, t), c = fakePort(g, 1, t1);
+    const near = [...g.seaSteps(s.tile)].find(j => j !== s.tile);
+    q.tile = near; q.x = near % g.w; q.y = Math.floor(near / g.w);
+    steps(g, 3);
+    const hurt = (s.hp < g.rules.shipHp) || (q.hp < g.rules.shipHp);
+    const friend = g.standing(0, 1), hostile = g.hostile(0, 1), [boat, land] = landing(g, c);
+    g.step();
+    return { hurt, friend, owner: g.owner[land], hostile };
+  })()`);
+  assert(r.friend >= 50 && !r.hostile, 'setup: standing ' + r.friend + '');
+  assert(!r.hurt, 'friendly ships fought');
+  assert(r.owner === 0, 'a friend\'s warship sank our boat');
+  return 'no fight and no sinking at standing ' + Math.round(r.friend);
+});
+
+check('ports: sendBoat starts at your finished Port and records fromPort', () => {
+  const r = rb(`(function () {
+    const [g, t] = coast(); g.players[0].troops = 1e5;
+    const coastHome = (() => { g.sendBoat(g.players[0], NEUTRAL, null, 1000); const b = g.boats.pop(); g.players[0].troops = 1e5; return b; })();
+    if (!g.build(g.players[0], 'port', t)) return { err: g.canBuild(g.players[0], 'port', t) };
+    steps(g, 5.2); g.boats.length = 0; g.players[0].troops = 1e5;
+    const ok = g.sendBoat(g.players[0], NEUTRAL, null, 1000), b = g.boats[g.boats.length - 1];
+    return { err: null, ok, before: coastHome.fromPort, from: b && b.fromPort, id: g.buildings.find(x => x.kind === 'port').id, start: b && b.path[0], home: g.portHome(t), launched: b && b.launched };
+  })()`);
+  assert(!r.err, 'could not build a port: ' + r.err);
+  assert(r.ok && r.before === undefined, 'no-port boat should not have fromPort');
+  assert(r.from === r.id && r.start === r.home && r.launched > 0, 'route did not start at the Port: ' + JSON.stringify(r));
+  return 'boat left from port ' + r.id;
+});
+
+check('ports: avoidGuarded picks an unguarded shore or returns false and sets guardedAt', () => {
+  const r = rb(`(function () {
+    const [g, t] = coast(); g.players[0].troops = 1e5;
+    const t1 = coastNear(g, t, 4, 8, t), b1 = fakePort(g, 1, t1), R = g.rules, p = g.players[0];
+    const shoreOf = bt => bt.path[bt.path.length - 1];
+    const o = {};
+    g.sendBoat(p, NEUTRAL, null, 1000); const plain = g.boats.pop(); p.troops = 1e5;
+    o.plainGuarded = !!g.guarded(0, plain.land, shoreOf(plain), true);
+    o.ok = g.sendBoat(p, NEUTRAL, null, 1000, -1, { avoidGuarded: true }); const av = o.ok && g.boats.pop(); p.troops = 1e5;
+    o.avGuarded = av ? !!g.guarded(0, av.land, shoreOf(av), true) : null; o.stamp = p.guardedAt;
+    R.portRange = 1e4; p.guardedAt = undefined;
+    o.allBlocked = g.sendBoat(p, NEUTRAL, null, 1000, -1, { avoidGuarded: true }); o.stamp2 = p.guardedAt;
+    o.plainOk = g.sendBoat(p, NEUTRAL, null, 1000);
+    return o;
+  })()`);
+  assert(r.plainGuarded, 'setup: the nearest shore should be guarded');
+  assert(r.ok && r.avGuarded === false && r.stamp !== undefined, 'avoid should pick an unguarded shore: ' + JSON.stringify(r));
+  assert(r.allBlocked === false && r.stamp2 !== undefined, 'every shore guarded should fail and set guardedAt: ' + JSON.stringify(r));
+  assert(r.plainOk, 'without the option the boat still sails');
+  return 'unguarded shore chosen; all-guarded refused';
+});
+
 check('buildings: a Mine adds 10 gold/s and only goes on ore', () => {
   const r = rb(`(function () {
     const g = mkb(), h = g.players[0], ore = g.ores[0], x = ore % g.w, y = Math.floor(ore / g.w);

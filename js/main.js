@@ -624,7 +624,7 @@ function buildingTip(b) {
     barracks: `+${+(R.barracksRate * 100).toFixed(2)}% of cap per second in troops`,
     fort: `Attackers pay up to +${pct(R.fortBoost)}% nearby; lost if taken`,
     mine: `+${R.mineGold} gold/s`,
-    port: (n => `+${R.portGold + R.portTrade * n} gold/s (${n ? `trade with ${n} other port${n > 1 ? 's' : ''}` : 'more with other ports on this sea'}); its ship wears down enemy boats`)(game.tradePartners(b)),
+    port: (n => `+${R.portGold + R.portTrade * n} gold/s (${n ? `trade with ${n} other port${n > 1 ? 's' : ''}` : 'more with other ports on this sea'}); its warship guards the coast near it and fights enemy warships; your boats sail from it`)(game.tradePartners(b)),
     capital: `+${pct(R.capitalCap)}% troop cap, +${R.capitalGold} gold/s, land within ${R.capitalGuard} defends like a Fort; lose it and you lose ${pct(R.capitalLoss)}% of troops and ${pct(R.capitalSteal) === 50 ? 'half' : pct(R.capitalSteal) + '%'} of your gold`,
     siege: `Enemy land nearby defends like fresh ground; ${Math.ceil(Math.max(0, (b.done ? b.until : b.doneAt + R.siegeTime) - game.time))}s left`,
   }[b.kind];

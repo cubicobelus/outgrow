@@ -192,13 +192,16 @@ function firstMove(game, p, delay) {
 // With no reachable land to take, cross the water: open land first, else (when `war` is set)
 // the weakest player that can actually be reached by sea. Tried at most every 3 seconds since
 // the search covers the sea.
+// Medium and up skip shores a hostile Port's warship guards (P53); Easy sails blind.
+function avoid(p) { return p.botType === 'easy' ? null : { avoidGuarded: true }; }
+
 function tryBoat(game, p, share, war) {
   if (game.time < (p.nextBoat || 0)) return false;
   p.nextBoat = game.time + 2 + game.rand() * 5;
-  if (game.neutralLeft() > 0 && !(game.boats.some(b => b.target === NEUTRAL) && game.rand() < 0.7) && game.sendBoat(p, NEUTRAL, null, p.troops * share)) return true;
+  if (game.neutralLeft() > 0 && !(game.boats.some(b => b.target === NEUTRAL) && game.rand() < 0.7) && game.sendBoat(p, NEUTRAL, null, p.troops * share, -1, avoid(p))) return true;
   if (!war) return false;
   const others = game.players.filter(q => q.alive && q.spawned && q !== p && !spares(game, p, q) && reason(game, p, q, game.capOf(p))).sort((a, b) => a.troops - b.troops);
-  return others.some(q => !(game.boats.some(b => b.target === q.id) && game.rand() < 0.6) && game.sendBoat(p, q.id, null, p.troops * war));
+  return others.some(q => !(game.boats.some(b => b.target === q.id) && game.rand() < 0.6) && game.sendBoat(p, q.id, null, p.troops * war, -1, avoid(p)));
 }
 
 // Troops it takes to wipe q out. A small player is priced tile by tile (a single mountain tile
@@ -359,7 +362,9 @@ function botBuild(game, p) {
     let coast = 0;
     for (let k = 0; k < list.length; k += 4) if (game.portHome(list[k]) >= 0) coast++;
     const share = coast / Math.max(1, Math.ceil(list.length / 4));
-    return !near.length && share > 0 ? 2 : share > PORT_COAST || boats ? 1 : 0;
+    const base = !near.length && share > 0 ? 2 : share > PORT_COAST || boats ? 1 : 0;
+    // P53: blocked by a guarded shore lately, Hard and Expert build one more Port (3 at most) to contest the sea.
+    return (hard || expert) && share > 0 && p.guardedAt !== undefined && game.time - p.guardedAt <= 30 ? Math.min(3, base + 1) : base;
   };
   const coastTiles = () => sampleTiles(game, p, 24, 0, 0).filter(t => game.portHome(t) >= 0);
 
@@ -629,7 +634,7 @@ function patientThink(game, p, E) {
   if (E.exact && game.time >= (p.nextSea || 0)) {
     p.nextSea = game.time + 2 + game.rand() * 4;
     const sea = choose(game.players.filter(q => q.alive && q.spawned && q !== p && !near.includes(q)), full);
-    if (sea.length && (!land.length || sea[0].score * 0.7 > land[0].score) && sea.some(o => game.sendBoat(p, o.q.id, null, o.send))) return;
+    if (sea.length && (!land.length || sea[0].score * 0.7 > land[0].score) && sea.some(o => game.sendBoat(p, o.q.id, null, o.send, -1, avoid(p)))) return;
   }
   if (land.length && game.rules.relations) {
     // Answer a hit: the player that hit us lately goes first (Expert may still weigh numbers).
@@ -641,5 +646,5 @@ function patientThink(game, p, E) {
   if (game.time < (p.nextSea || 0)) return;
   p.nextSea = game.time + 2 + game.rand() * 4;
   const sea = choose(game.players.filter(q => q.alive && q.spawned && q !== p && !near.includes(q)), full);
-  sea.some(o => game.sendBoat(p, o.q.id, null, o.send));
+  sea.some(o => game.sendBoat(p, o.q.id, null, o.send, -1, avoid(p)));
 }

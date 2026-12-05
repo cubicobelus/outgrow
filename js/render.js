@@ -231,6 +231,17 @@ class Renderer {
     for (const b of g.buildings) {
       const s = b.ship;
       if (!s) continue;
+      if (s.downUntil !== undefined && s.downUntil !== null) {
+        // Ship down: no hull, a small dim ring round the Port that fills as it comes back.
+        const px = sx(b.tile), py = sy(b.tile);
+        if (on(px, py, 30)) {
+          const f = Math.max(0, Math.min(1, 1 - (s.downUntil - g.time) / g.rules.shipRespawn)), rr = Math.max(7 * k, v.scale * 0.8);
+          ctx.lineWidth = 1.5 * k;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)'; ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'; ctx.beginPath(); ctx.arc(px, py, rr, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
+        }
+        continue;
+      }
       const last = this.shipDir.get(s) || { x: s.x, y: s.y, a: 0, trail: [] };
       if (Math.hypot(s.x - last.x, s.y - last.y) > 0.01) {
         last.a = Math.atan2(s.y - last.y, s.x - last.x); last.x = s.x; last.y = s.y;
@@ -260,11 +271,27 @@ class Renderer {
       ctx.fillStyle = 'rgba(14, 18, 26, 0.75)';
       ctx.fillRect(-0.45, -0.14, 0.9, 0.28);
       ctx.restore();
-      // Shots: while the ship has a boat in reach (the same test the damage uses), a few tracers a second.
-      const tg = s.target;
+      // A damaged ship: a thin health bar above it (hidden at full health).
+      if (s.hp !== undefined && s.hp < g.rules.shipHp) {
+        const bw = Math.max(14 * k, v.scale * 1.2), bh = 2 * k, bx0 = x - bw / 2, by0 = y - L * 1.1 - 3 * k;
+        ctx.fillStyle = 'rgba(14, 18, 26, 0.6)'; ctx.fillRect(bx0 - k * 0.5, by0 - k * 0.5, bw + k, bh + k);
+        ctx.fillStyle = s.hp / g.rules.shipHp > 0.35 ? 'rgba(120, 220, 140, 0.9)' : 'rgba(235, 90, 80, 0.9)';
+        ctx.fillRect(bx0, by0, bw * Math.max(0, s.hp) / g.rules.shipHp, bh);
+      }
+      // Shots: while the ship has a boat in reach (the same test the damage uses), or an enemy ship within shipFight,
+      // a few tracers a second.
+      const tg = s.target, fo = s.foe;
+      let bx = 0, by = 0, hit = false;
       if (b.done && tg && tg.path) {
-        const bt = tg.path[Math.min(tg.path.length - 1, Math.floor(tg.pos))], bx = bt % g.w, by = Math.floor(bt / g.w);
-        if ((bx - s.x) ** 2 + (by - s.y) ** 2 <= g.rules.shipReach ** 2) {
+        const bt = tg.path[Math.min(tg.path.length - 1, Math.floor(tg.pos))];
+        bx = bt % g.w; by = Math.floor(bt / g.w);
+        hit = (bx - s.x) ** 2 + (by - s.y) ** 2 <= g.rules.shipReach ** 2;
+      } else if (b.done && fo && fo.downUntil === null) {
+        bx = fo.x; by = fo.y;
+        hit = (bx - s.x) ** 2 + (by - s.y) ** 2 <= g.rules.shipFight ** 2;
+      }
+      {
+        if (hit) {
           const tx = v.x + (bx + 0.5) * v.scale, ty = v.y + (by + 0.5) * v.scale;
           const ph = g.time * 4, n = Math.floor(ph), f = ph - n; // a new volley four times a second
           const len = Math.hypot(tx - x, ty - y) || 1, ux = (tx - x) / len, uy = (ty - y) / len;
@@ -663,6 +690,14 @@ class Renderer {
       const c0 = g.players[b.owner].color;
       this.drawRoute(b.path, 0, b.pos, c0, 0.75, false);
       this.drawRoute(b.path, b.pos, b.path.length - 1, c0, 0.35, true);
+    }
+    // A boat launched from a Port: a short ring at its first tile for half a second.
+    for (const b of g.boats) {
+      const age = g.time - (b.launched === undefined ? -1e9 : b.launched);
+      if (b.fromPort === undefined || age < 0 || age > 0.5) continue;
+      const px = v.x + (b.path[0] % g.w + 0.5) * v.scale, py = v.y + (Math.floor(b.path[0] / g.w) + 0.5) * v.scale, f = age / 0.5;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.6 * (1 - f)})`; ctx.lineWidth = 2 * k;
+      ctx.beginPath(); ctx.arc(px, py, (4 + 12 * f) * k, 0, Math.PI * 2); ctx.stroke();
     }
     for (const b of g.boats) {
       const i = Math.min(b.path.length - 1, Math.floor(b.pos)), j = Math.min(b.path.length - 1, i + 1), f = b.pos - i;

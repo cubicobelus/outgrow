@@ -77,6 +77,14 @@ const ECON = {
   shipSpeed: 16,       // tiles per second
   portDps: 0.02,       // troops per second taken from a boat, as a share of the Port owner's cap
   shipReach: 2,        // a ship damages a boat within this many tiles
+  portGuard: true,     // P53: warships guard nearby coast and fight each other (false = old behaviour, for sims)
+  guardReach: 6,       // an enemy boat landing within this many tiles of an afloat hostile warship is sunk
+  shipHp: 100,         // warship health
+  shipDps: 12,         // health per second one warship takes off another within shipFight
+  shipFight: 3,        // tiles: warships this close fight
+  shipHome: 1.5,       // damage multiplier for a warship within portRange of its own Port (defenders favoured)
+  shipHeal: 5,         // health per second regained while at its home tile with no target
+  shipRespawn: 30,     // seconds until a sunk warship is back at its Port with full health
   orePerLand: 450,     // one ore spot per this many land tiles (hills and mountains only)
   oreGap: 12,          // ore spots are at least this many tiles apart
   // Relations (see notes/relations-design.md). Standing between two players runs -100..100; with relations false it never moves.

@@ -589,40 +589,89 @@ class Game {
     return out;
   }
 
+  // Players a and b are enemies for ships: never the same player; under Diplomacy not when either holds the other at Friendly or better.
+  hostile(a, b) {
+    if (a === b) return false;
+    if (this.rules.relations) { const f = this.rules.relFriend; if (this.standing(a, b) >= f || this.standing(b, a) >= f) return false; }
+    return true;
+  }
+
+  // The Port whose afloat warship guards `landTile` against player pid: a hostile Port (finished, ship afloat) within
+  // portRange of the landing, and (unless `anywhere`) its ship within guardReach of `waterTile`. Null if none or portGuard is off.
+  guarded(pid, landTile, waterTile, anywhere = false) {
+    const R = this.rules, w = this.w;
+    if (!R.portGuard) return null;
+    const lx = landTile % w, ly = (landTile - lx) / w, wx = waterTile % w, wy = (waterTile - wx) / w;
+    for (const b of this.buildings) {
+      const s = b.ship;
+      if (b.kind !== 'port' || !b.done || !s || s.downUntil !== null || !this.hostile(b.owner, pid)) continue;
+      if ((b.x - lx) ** 2 + (b.y - ly) ** 2 > R.portRange ** 2) continue;
+      if (!anywhere && (s.x - wx) ** 2 + (s.y - wy) ** 2 > R.guardReach ** 2) continue;
+      return b;
+    }
+    return null;
+  }
+
   // Sends a boat from p's coast to a shore of `target` (a player id or NEUTRAL) on landmass
   // `landmass` (any landmass when null): the shore closest to tile `near` if given, else the
-  // closest one by sea. Returns false if there is no way there.
-  sendBoat(p, target, landmass, troops, near = -1) {
+  // closest one by sea. Returns false if there is no way there. With a finished Port the route
+  // starts there when it reaches a shore. opts.avoidGuarded (bots) skips shores a hostile Port guards.
+  sendBoat(p, target, landmass, troops, near = -1, opts = null) {
     troops = Math.min(troops, p.troops);
     if (!p.alive || troops < this.rules.tileCost * 3 || target === p.id) return false;
     if (this.boats.filter(b => b.owner === p.id).length >= this.rules.maxBoats) return false;
-    const prev = new Int32Array(this.w * this.h).fill(-2);
-    const queue = [];
-    for (const b of p.border) for (const j of this.neighbors(b)) {
-      if (this.isWater(j) && prev[j] === -2) { prev[j] = -1; queue.push(j); }
-    }
-    const nx = near % this.w, ny = Math.floor(near / this.w);
-    let best = null, bestD = Infinity;
-    for (let qi = 0; qi < queue.length; qi++) {
-      const wtile = queue[qi];
-      for (const j of this.seaSteps(wtile)) if (prev[j] === -2) { prev[j] = wtile; queue.push(j); }
-      for (const j of this.neighbors(wtile)) {
-        if (this.isWater(j)) continue;
-        if (this.owner[j] === target && (landmass === null || this.map.landId[j] === landmass)) {
-          if (near < 0) { best = [wtile, j]; break; }
-          const d = (j % this.w - nx) ** 2 + (Math.floor(j / this.w) - ny) ** 2;
-          if (d < bestD) { bestD = d; best = [wtile, j]; }
-        }
+    const nx = near % this.w, ny = Math.floor(near / this.w), R = this.rules;
+    let skipped = false;
+    const ownCover = j => {
+      for (const b of this.buildings) {
+        if (b.kind !== 'port' || !b.done || b.owner !== p.id || !b.ship || b.ship.downUntil !== null) continue;
+        if ((b.x - j % this.w) ** 2 + (b.y - Math.floor(j / this.w)) ** 2 <= R.portRange ** 2) return true;
       }
-      if (best && near < 0) break;
+      return false;
+    };
+    const search = starts => {
+      const prev = new Int32Array(this.w * this.h).fill(-2);
+      const queue = [];
+      for (const j of starts) if (prev[j] === -2) { prev[j] = -1; queue.push(j); }
+      let best = null, bestD = Infinity;
+      for (let qi = 0; qi < queue.length; qi++) {
+        const wtile = queue[qi];
+        for (const j of this.seaSteps(wtile)) if (prev[j] === -2) { prev[j] = wtile; queue.push(j); }
+        for (const j of this.neighbors(wtile)) {
+          if (this.isWater(j)) continue;
+          if (this.owner[j] === target && (landmass === null || this.map.landId[j] === landmass)) {
+            if (opts && opts.avoidGuarded && this.guarded(p.id, j, wtile, true) && !ownCover(j)) { skipped = true; continue; }
+            if (near < 0) { best = [wtile, j]; break; }
+            const d = (j % this.w - nx) ** 2 + (Math.floor(j / this.w) - ny) ** 2;
+            if (d < bestD) { bestD = d; best = [wtile, j]; }
+          }
+        }
+        if (best && near < 0) break;
+      }
+      if (!best) return null;
+      const path = [];
+      for (let t = best[0]; t !== -1; t = prev[t]) path.push(t);
+      path.reverse();
+      return { path, land: best[1] };
+    };
+    let found = null, fromPort;
+    const ports = this.buildings.filter(b => b.kind === 'port' && b.done && b.owner === p.id && this.portHome(b.tile) >= 0);
+    if (ports.length) {
+      found = search(ports.map(b => this.portHome(b.tile)));
+      if (found) fromPort = ports.find(b => this.portHome(b.tile) === found.path[0]).id;
     }
-    if (!best) return false;
-    const path = [];
-    for (let t = best[0]; t !== -1; t = prev[t]) path.push(t);
-    path.reverse();
+    if (!found) {
+      const starts = [];
+      for (const b of p.border) for (const j of this.neighbors(b)) if (this.isWater(j)) starts.push(j);
+      found = search(starts);
+    }
+    if (skipped) p.guardedAt = this.time;
+    if (!found) return false;
     if (target !== NEUTRAL) this.noteSend(p.id, target, !this.sendingAt(p.id, target));
     p.troops -= troops;
-    this.boats.push({ owner: p.id, target, troops, path, pos: 0, land: best[1] });
+    const boat = { owner: p.id, target, troops, path: found.path, pos: 0, land: found.land };
+    if (fromPort !== undefined) { boat.fromPort = fromPort; boat.launched = this.time; }
+    this.boats.push(boat);
     return true;
   }
 
@@ -634,6 +683,12 @@ class Game {
       b.pos += this.rules.boatSpeed * TICK;
       if (b.pos < b.path.length - 1) { keep.push(b); continue; }
       this.wakes.push({ owner: b.owner, path: b.path, until: this.time + 3 });
+      // P53: a hostile warship near the landing, with its Port in range of the beach, sinks the boat.
+      if (this.rules.portGuard && this.guarded(p.id, b.land, b.path[b.path.length - 1])) {
+        const lt = b.path[b.path.length - 1];
+        this.splashes.push({ x: lt % this.w, y: Math.floor(lt / this.w), until: this.time + 1 });
+        continue;
+      }
       // Landed: whoever holds the beach now is the enemy.
       const target = this.owner[b.land];
       if (target === p.id) { p.troops += b.troops; continue; }
@@ -921,7 +976,7 @@ class Game {
     for (const b of this.buildings) {
       if (!b.done && this.time >= b.doneAt - 1e-9) {
         b.done = true;
-        if (b.kind === 'port' && !b.ship) { const h = this.portHome(b.tile); b.ship = { tile: h, x: h % this.w, y: Math.floor(h / this.w), target: null }; }
+        if (b.kind === 'port' && !b.ship) { const h = this.portHome(b.tile); b.ship = { tile: h, x: h % this.w, y: Math.floor(h / this.w), target: null, hp: this.rules.shipHp, downUntil: null }; }
       }
       if (b.kind === 'siege' && b.done && this.time >= b.until) expired = true;
     }
@@ -935,16 +990,36 @@ class Game {
     if (this.splashes.length) this.splashes = this.splashes.filter(s => s.until > this.time);
   }
 
-  // Port ships: hunt the nearest enemy boat in range of their port, wear it down, then go home.
+  // Port ships: hunt the nearest hostile boat in range of their port and wear it down, then go home. With portGuard
+  // they also hunt and fight hostile ships near their Port; a sunk ship is back at its Port after shipRespawn.
   stepShips() {
-    const R = this.rules, w = this.w;
+    const R = this.rules, w = this.w, guard = R.portGuard, afloat = [];
     for (const b of this.buildings) {
       const s = b.ship;
       if (b.kind !== 'port' || !b.done || !s) continue;
-      // Target: nearest enemy boat within portRange of the port (to the ship).
+      if (s.downUntil !== undefined && s.downUntil !== null) {
+        if (this.time < s.downUntil - 1e-9) continue;
+        const h = this.portHome(b.tile);
+        s.downUntil = null; s.hp = R.shipHp; s.target = null; s.foe = null;
+        if (h >= 0) { s.tile = h; s.x = h % w; s.y = Math.floor(h / w); }
+      }
+      afloat.push(b);
+    }
+    for (const b of afloat) {
+      const s = b.ship;
+      s.foe = null;
+      // Target: first (portGuard) the nearest afloat hostile ship within portRange of the port, else the nearest hostile boat.
+      let foe = null, fd = Infinity;
+      if (guard) for (const c of afloat) {
+        if (c === b || !this.hostile(b.owner, c.owner)) continue;
+        if ((c.ship.x - b.x) ** 2 + (c.ship.y - b.y) ** 2 > R.portRange ** 2) continue;
+        const d = (c.ship.x - s.x) ** 2 + (c.ship.y - s.y) ** 2;
+        if (d < fd) { fd = d; foe = c; }
+      }
       let tgt = null, bd = Infinity, tx = 0, ty = 0;
-      for (const boat of this.boats) {
-        if (boat.owner === b.owner) continue;
+      if (foe) { s.foe = foe.ship; tx = Math.round(foe.ship.x); ty = Math.round(foe.ship.y); bd = fd; }
+      else for (const boat of this.boats) {
+        if (!this.hostile(b.owner, boat.owner)) continue;
         const bt = boat.path[Math.min(boat.path.length - 1, Math.floor(boat.pos))];
         const bx = bt % w, by = (bt - bx) / w;
         if ((bx - b.x) ** 2 + (by - b.y) ** 2 > R.portRange ** 2) continue;
@@ -952,8 +1027,10 @@ class Game {
         if (d < bd) { bd = d; tgt = boat; tx = bx; ty = by; }
       }
       s.target = tgt;
+      const home = this.portHome(b.tile);
       let goal, reach;
-      if (tgt) { goal = ty * w + tx; reach = R.shipReach; } else { goal = this.portHome(b.tile); reach = 0; }
+      if (foe) { goal = ty * w + tx; reach = R.shipFight; }
+      else if (tgt) { goal = ty * w + tx; reach = R.shipReach; } else { goal = home; reach = 0; }
       if (goal < 0) continue;
       const gx = goal % w, gy = (goal - gx) / w;
       if (tgt && bd <= reach * reach) {
@@ -965,8 +1042,33 @@ class Game {
         }
         continue;
       }
-      if (s.x === gx && s.y === gy) continue;
+      if (s.x === gx && s.y === gy) {
+        if (guard && !foe && !tgt && s.hp < R.shipHp) s.hp = Math.min(R.shipHp, s.hp + R.shipHeal * TICK);
+        continue;
+      }
+      if (foe && bd <= reach * reach) continue;
       this.moveShip(s, goal, reach);
+    }
+    if (!guard) return;
+    // Ship fights: both sides' damage from this tick is applied together, then the ships at 0 sink.
+    const dmg = new Map();
+    for (let i = 0; i < afloat.length; i++) for (let j = i + 1; j < afloat.length; j++) {
+      const a = afloat[i], c = afloat[j], sa = a.ship, sc = c.ship;
+      if (!this.hostile(a.owner, c.owner)) continue;
+      if ((sa.x - sc.x) ** 2 + (sa.y - sc.y) ** 2 > R.shipFight ** 2) continue;
+      const ma = (sa.x - a.x) ** 2 + (sa.y - a.y) ** 2 <= R.portRange ** 2 ? R.shipHome : 1;
+      const mc = (sc.x - c.x) ** 2 + (sc.y - c.y) ** 2 <= R.portRange ** 2 ? R.shipHome : 1;
+      dmg.set(sc, (dmg.get(sc) || 0) + R.shipDps * TICK * ma);
+      dmg.set(sa, (dmg.get(sa) || 0) + R.shipDps * TICK * mc);
+    }
+    for (const b of afloat) {
+      const s = b.ship, d = dmg.get(s);
+      if (!d) continue;
+      s.hp -= d;
+      if (s.hp <= 0) {
+        s.hp = 0; s.downUntil = this.time + R.shipRespawn; s.target = null; s.foe = null;
+        this.splashes.push({ x: Math.round(s.x), y: Math.round(s.y), until: this.time + 1 });
+      }
     }
   }
 
