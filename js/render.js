@@ -221,7 +221,13 @@ class Renderer {
       const c = g.players[b.owner].color;
       // While it goes up: dimmer, and the rim fills clockwise.
       const f = b.done ? undefined : Math.max(0, Math.min(1, 1 - (b.doneAt - g.time) / g.rules.buildTime));
-      drawBuildingIcon(ctx, b.kind, x, y, b.kind === 'capital' ? size * capScale(g.players[b.owner].tiles) : size, c, b.done ? 1 : 0.75, false, f);
+      // A Capital is at most half as wide as its nation on screen (a fresh start seen from far out), down to 7 px.
+      let bs = size;
+      if (b.kind === 'capital') {
+        const t = g.players[b.owner].tiles;
+        bs = Math.min(size * capScale(t), Math.max(7 * k, Math.sqrt(t) * v.scale * 0.5));
+      }
+      drawBuildingIcon(ctx, b.kind, x, y, bs, c, b.done ? 1 : 0.75, false, f);
     }
     this.drawIncome();
     // Port ships: an owner-coloured hull with a dark outline, facing the way they last moved, with a short fading
