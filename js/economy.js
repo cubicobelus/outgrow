@@ -73,9 +73,9 @@ const ECON = {
   siegeTime: 30,       // seconds a Siege camp stays active once built (20 until 2026-11-25)
   siegeRadius: 6,      // enemy tiles this close to a Siege camp defend as fresh ground against its owner
   siegeFort: 2,        // Forts within siegeRadius + this give no boost against an active siege's owner
-  portRange: 25,       // a Port ship hunts boats this many tiles from its Port
+  portRange: 35,       // a Port ship hunts boats this many tiles from its Port
   shipSpeed: 16,       // tiles per second
-  portDps: 0.02,       // troops per second taken from a boat, as a share of the Port owner's cap
+  portDps: 0.06,       // troops per second taken from a boat, as a share of the Port owner's cap
   shipReach: 2,        // a ship damages a boat within this many tiles
   portGuard: true,     // P53: warships guard nearby coast and fight each other (false = old behaviour, for sims)
   guardReach: 6,       // an enemy boat landing within this many tiles of an afloat hostile warship is sunk

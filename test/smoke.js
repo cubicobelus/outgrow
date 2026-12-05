@@ -416,15 +416,37 @@ check('ports: an afloat hostile warship near the landing sinks the boat, a downe
   return 'sunk when guarded; lands when ship down or guard off';
 });
 
+check('ports: a warship leads a moving boat, steering for where it will be rather than where it is', () => {
+  const r = rb(`(function () {
+    const [g, t] = coast(), a = fakePort(g, 0, t), s = a.ship, H = s.tile, W = g.w;
+    const dist = (i, j) => Math.hypot(i % W - j % W, Math.floor(i / W) - Math.floor(j / W));
+    // A boat on a sea route that starts 10+ tiles from the ship and runs on past it.
+    const prev = new Map([[H, -1]]), q = [H];
+    for (let k = 0; k < q.length; k++) for (const j of g.seaSteps(q[k])) if (!prev.has(j)) { prev.set(j, q[k]); q.push(j); }
+    const far = q.find(x => dist(x, H) >= 10), path = [];
+    for (let x = far; x !== -1; x = prev.get(x)) path.push(x);
+    const boat = { owner: 1, target: 0, troops: 1e7, path, pos: 0, land: t };
+    g.boats.push(boat);
+    // Record the goal the ship steers for instead of moving it.
+    let goal = null; g.moveShip = (sh, gl) => { goal = gl; };
+    g.stepShips();
+    const want = path[Math.min(path.length - 1, Math.floor(dist(far, H) / g.rules.shipSpeed * g.rules.boatSpeed))];
+    return { goal, want, boatAt: far, d: dist(far, H), target: s.target === boat };
+  })()`);
+  assert(r.target && r.want !== r.boatAt, 'bad setup ' + JSON.stringify(r));
+  assert(r.goal === r.want, 'ship steered for ' + r.goal + ', not the lead tile ' + r.want + ' (boat at ' + r.boatAt + ')');
+  return 'boat ' + r.d.toFixed(1) + ' tiles off: ship steers for where it will be, not where it is';
+});
+
 check('ports: two hostile ships hurt each other, the defender wins and the loser is back after shipRespawn', () => {
   const r = rb(`(function () {
     const [g, t] = coast(); g.rules.shipSpeed = 0;
     const a = fakePort(g, 0, t), s = a.ship;
-    const tb = coastNear(g, s.tile, 30, 0, -1), b = fakePort(g, 1, tb), q = b.ship;
+    const tb = coastNear(g, s.tile, g.rules.portRange + 8, 0, -1), b = fakePort(g, 1, tb), q = b.ship;
     // The enemy ship sits two tiles from ours (inside our range, outside its own).
     const near = [...g.seaSteps(s.tile)].find(j => j !== s.tile);
     q.tile = near; q.x = near % g.w; q.y = Math.floor(near / g.w);
-    const o = { dist: Math.hypot(q.x - s.x, q.y - s.y), far: Math.hypot(q.x - b.x, q.y - b.y) };
+    const o = { dist: Math.hypot(q.x - s.x, q.y - s.y), far: Math.hypot(q.x - b.x, q.y - b.y), range: g.rules.portRange };
     g.step(); o.lostA = g.rules.shipHp - s.hp; o.lostB = g.rules.shipHp - q.hp;
     let n = 0; while (q.downUntil === null && n++ < 400) g.step();
     o.aHp = s.hp; o.bDown = q.downUntil !== null; o.aDown = s.downUntil !== null; o.splash = g.splashes.length;
@@ -432,7 +454,7 @@ check('ports: two hostile ships hurt each other, the defender wins and the loser
     o.back = q.downUntil === null && q.hp === g.rules.shipHp && q.tile === g.portHome(b.tile); o.until = until - g.time;
     return o;
   })()`);
-  assert(r.dist <= 3 && r.far > 25, 'bad setup ' + JSON.stringify(r));
+  assert(r.dist <= 3 && r.far > r.range, 'bad setup ' + JSON.stringify(r));
   assert(r.lostA > 0 && r.lostB > 0, 'both ships should lose health: ' + r.lostA + ', ' + r.lostB);
   assert(Math.abs(r.lostB / r.lostA - 1.5) < 1e-6, 'home advantage: B lost ' + r.lostB + ' vs A ' + r.lostA);
   assert(r.bDown && !r.aDown && r.aHp > 0 && r.splash >= 1, 'defender should win: ' + JSON.stringify(r));

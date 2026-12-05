@@ -1030,7 +1030,11 @@ class Game {
       const home = this.portHome(b.tile);
       let goal, reach;
       if (foe) { goal = ty * w + tx; reach = R.shipFight; }
-      else if (tgt) { goal = ty * w + tx; reach = R.shipReach; } else { goal = home; reach = 0; }
+      else if (tgt) {
+        // Lead the boat: head for the tile on its route where it will be by the time the ship gets there.
+        const lead = R.shipSpeed > 0 ? Math.sqrt(bd) / R.shipSpeed * R.boatSpeed : 0;
+        goal = tgt.path[Math.min(tgt.path.length - 1, Math.floor(tgt.pos + lead))]; reach = R.shipReach;
+      } else { goal = home; reach = 0; }
       if (goal < 0) continue;
       const gx = goal % w, gy = (goal - gx) / w;
       if (tgt && bd <= reach * reach) {

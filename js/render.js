@@ -241,10 +241,11 @@ class Renderer {
         // Ship down: no hull, a small dim ring round the Port that fills as it comes back.
         const px = sx(b.tile), py = sy(b.tile);
         if (on(px, py, 30)) {
-          const f = Math.max(0, Math.min(1, 1 - (s.downUntil - g.time) / g.rules.shipRespawn)), rr = Math.max(7 * k, v.scale * 0.8);
-          ctx.lineWidth = 1.5 * k;
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)'; ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.stroke();
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'; ctx.beginPath(); ctx.arc(px, py, rr, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
+          // Outside the Port marker (whose half-diagonal is about 0.75 of its size), so the ring is not hidden behind it.
+          const f = Math.max(0, Math.min(1, 1 - (s.downUntil - g.time) / g.rules.shipRespawn)), rr = this.iconSize() * 0.75 + 3 * k;
+          ctx.lineWidth = 2.5 * k;
+          ctx.strokeStyle = 'rgba(14, 18, 26, 0.45)'; ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'; ctx.beginPath(); ctx.arc(px, py, rr, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
         }
         continue;
       }
