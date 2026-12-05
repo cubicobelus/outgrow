@@ -90,6 +90,7 @@ const ECON = {
   relFight: 1,         // standing lost per second while an attack between them runs
   relTrade: 1,         // gold per second for each Friendly neighbour...
   relTradeMax: 3,      // ...counting at most this many
+  relTradeCap: 0.04,   // and this share more troop cap for each of them (P49: gold alone changed no bot wins)
   relFriend: 40,       // standing of Friendly (friends trade and bots spare them)
   relClose: 75,        // standing of Close
   relWar: -50,         // standing of War or worse

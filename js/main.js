@@ -635,7 +635,7 @@ function updateTip() {
   const tip = el('tip');
   if (rowTip >= 0 && game.rules.relations && mode === 'game' && rowTip !== game.human.id && game.players[rowTip]) {
     const q = game.players[rowTip], R = game.rules;
-    tip.innerHTML = `<b>${esc(q.name)}</b><div>${game.relLabel(game.standing(game.human.id, rowTip))}${tradingNow.has(rowTip) ? ` <span style="color:var(--gold)">+${R.relTrade} gold/s</span>` : ''}</div>`;
+    tip.innerHTML = `<b>${esc(q.name)}</b><div>${game.relLabel(game.standing(game.human.id, rowTip))}${tradingNow.has(rowTip) ? ` <span style="color:var(--gold)">+${R.relTrade} gold/s, +${Math.round(R.relTradeCap * 100)}% troop cap</span>` : ''}</div>`;
     tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight;
     tip.style.left = Math.max(8, rowX - w - 16) + 'px';
@@ -652,7 +652,7 @@ function relRow(q) {
   const s = game.standing(h.id, q.id), k = Math.abs(s) / 100, g = 150;
   const c = s < 0 ? [g + (224 - g) * k, g - (g - 83) * k, g - (g - 63) * k] : [g - (g - 76) * k, g + (196 - g) * k, g - (g - 106) * k];
   return `<div class="r"><span>Relation</span><span style="color:rgb(${c.map(Math.round)})">${game.relLabel(s)} (${Math.round(s)})</span></div>` +
-    (tradingNow.has(q.id) ? `<div class="r"><span></span><span style="color:var(--gold)">trades +${R.relTrade} gold/s</span></div>` : '');
+    (tradingNow.has(q.id) ? `<div class="r"><span></span><span style="color:var(--gold)">trades +${R.relTrade} gold/s, +${Math.round(R.relTradeCap * 100)}% cap</span></div>` : '');
 }
 
 function updateMapTip(tip) {

@@ -643,6 +643,25 @@ check('relations: off by default, and a default game never changes standing or t
   assert(r.rel === false && r.rules === false && r.all && r.trade === 0, JSON.stringify(r));
   return 'all standings 0 after a fight and 60 s';
 });
+check('relations: a trading friend adds relTradeCap to the troop cap (and gold); a non-friend and relations off add nothing', () => {
+  const r = run(bctx, `(function () {
+    const out = {};
+    for (const [k, over, s] of [['friend', {}, 60], ['plain', {}, 0], ['off', { relations: false }, 60]]) {
+      const g = rduel(over), p = g.players[0];
+      g.addStanding(0, 1, s); g.addStanding(1, 0, s); g.relNext = 0; steps(g, 0.1);
+      if (k === 'off') p.tradeFriends = 2; // a leftover count must not count without the rule
+      const c1 = g.capOf(p), n = p.tradeFriends || 0; p.tradeFriends = 0;
+      out[k] = { ratio: c1 / g.capOf(p), n, gold: p.tradeGold || 0 }; p.tradeFriends = n;
+    }
+    out.R = rduel().rules;
+    return out;
+  })()`);
+  const R = r.R;
+  assert(r.friend.n === 1 && Math.abs(r.friend.ratio - (1 + R.relTradeCap)) < 1e-9 && r.friend.gold === R.relTrade, 'friend ' + JSON.stringify(r.friend));
+  assert(r.plain.n === 0 && r.plain.ratio === 1, 'not friends ' + JSON.stringify(r.plain));
+  assert(r.off.ratio === 1 && r.off.gold === 0, 'relations off ' + JSON.stringify(r.off));
+  return 'friend x' + r.friend.ratio.toFixed(2) + ' cap, +' + r.friend.gold + ' gold/s';
+});
 check('relations: every pair starts at relBase', () => {
   const r = run(bctx, `(function () {
     const g = rduel(); const v = []; for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) v.push(g.standing(a, b));

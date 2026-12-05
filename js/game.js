@@ -128,7 +128,7 @@ class Game {
     for (const a of this.attacks) if (a.target !== NEUTRAL) fight.add(a.attacker * n + a.target);
     for (const b of this.boats) if (b.target !== NEUTRAL) fight.add(b.owner * n + b.target);
     for (const p of this.players) {
-      p.tradeGold = 0;
+      p.tradeGold = 0; p.tradeFriends = 0;
       if (!p.alive || !p.spawned) continue;
       const seen = new Set(), id = p.id;
       for (const t of p.border) {
@@ -152,7 +152,8 @@ class Game {
         if (p.id > o && q.nbrs && q.nbrs.has(p.id)) continue; // a pair seen from both sides is handled once, from the lower id
         this.relPair(p.id, o, fight);
       }
-      p.tradeGold = R.relTrade * Math.min(friends, R.relTradeMax);
+      p.tradeFriends = Math.min(friends, R.relTradeMax);
+      p.tradeGold = R.relTrade * p.tradeFriends;
     }
     // Pairs with no shared border drift back toward relBase (unless troops are in flight between them).
     for (const p of this.players) {
@@ -235,7 +236,7 @@ class Game {
     if (this.feed.length > 20) this.feed.shift();
     this.boats = this.boats.filter(b => b.owner !== p.id);
     for (let o = 0; o < this.relN; o++) { this.rel[p.id * this.relN + o] = 0; this.rel[o * this.relN + p.id] = 0; }
-    p.tradeGold = 0;
+    p.tradeGold = 0; p.tradeFriends = 0;
     p.troops = 0;
     this.attacks = this.attacks.filter(a => a.attacker !== p.id);
   }
@@ -701,11 +702,13 @@ class Game {
 
   buildingAt(tile) { return this.buildingMap.get(tile) || null; }
 
-  // The owner's troop cap, with +cityCap for each finished City and +capitalCap for a held Capital.
+  // The owner's troop cap, with +cityCap for each finished City and +capitalCap for a held Capital,
+  // then x(1 + relTradeCap) per trading friend under Diplomacy.
   capOf(p) {
     let cities = 0, cap = 0;
     for (const b of this.buildings) if (b.done && b.owner === p.id) { if (b.kind === 'city') cities++; else if (b.kind === 'capital') cap = this.rules.capitalCap; }
-    return maxTroops(p.tiles) * (1 + this.rules.cityCap * cities + cap);
+    const trade = this.rules.relations && p.tradeFriends ? 1 + this.rules.relTradeCap * p.tradeFriends : 1;
+    return maxTroops(p.tiles) * (1 + this.rules.cityCap * cities + cap) * trade;
   }
 
   capitalOn() { return !!(this.rules.buildings && this.rules.capital); }

@@ -30,7 +30,7 @@ The game keeps your lifetime stats and whether you finished the tutorial in your
   20 seconds takes twice as long. Each copy of a building costs more than the last. A Fort or Siege camp is lost if its tile is taken;
   the others change hands with it. **Esc** or a right click cancels.
 - **Capital:** every player gets a free **Capital** (a star) on their start: +10% troop cap, +5 gold/s, and land within 3 tiles defends like a Fort. If it is taken the owner loses 25% of their troops and half their gold goes to the taker; a new one is founded after a minute.
-- **Diplomacy (optional rule, on by default):** you have a standing from -100 to 100 with every player, shown as a bar on the leaderboard. It grows on a quiet shared border, drops when either side attacks, and friends of someone you attack think less of you. Friendly neighbours trade you gold and bots mostly leave them alone (hover a player on the board or the map to see your relation; other players' trade routes are drawn faintly).
+- **Diplomacy (optional rule, on by default):** you have a standing from -100 to 100 with every player, shown as a bar on the leaderboard. It grows on a quiet shared border, drops when either side attacks, and friends of someone you attack think less of you. Friendly neighbours trade with you (each, up to 3: +1 gold/s and 4% more troop cap) and bots mostly leave them alone (hover a player on the board or the map to see your relation; other players' trade routes are drawn faintly).
 - **Scroll** or pinch to zoom and drag to move the map. **Space** pauses, **Esc** opens the menu. 1x, 2x and 4x change the speed.
 - From the main menu you pick how many bots of each level to face (up to 19), and a map. A match lasts 15 minutes.
 
