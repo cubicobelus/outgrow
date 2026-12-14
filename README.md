@@ -8,7 +8,7 @@ no dependencies.
 
 ## Play
 
-**[Play in your browser](https://cubicobelus.github.io/outgrow/)**: nothing to download or install.
+**[▶ Play in your browser](https://cubicobelus.github.io/outgrow/)**: nothing to download or install.
 
 To run it offline, download the repo and open `index.html` in a browser.
 
