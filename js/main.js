@@ -29,6 +29,7 @@ let game, renderer, mode = 'menu', share = 0.4, speed = 1, paused = false, acc =
 let armed = null; // the building kind picked in the build bar, waiting for a map click
 let msgTimer = 0, ended = false, watching = false, howFrom = 'menu';
 let warned = new Set(); // attacks and boats on the human already announced
+let lastPhase = null; // the phase seen last frame, to catch the start window ending
 
 // The default mix is drawn from the match seed, so ?seed= replays the same opponents.
 function lineupFromSetup(rand, count = setup.count) {
@@ -66,7 +67,9 @@ function load(lineup, human) {
   if (!human) game.human.alive = false;
   game.human.peak = 0;
   renderer = new Renderer(canvas, game);
+  measureFree();
   renderer.resize();
+  lastPhase = game.phase;
   ended = false; watching = false; paused = false; acc = 0; warned = new Set();
   el('board').classList.remove('show'); el('relBtn').classList.remove('on');
   setArmed(null);
@@ -119,7 +122,9 @@ function startTutorial() {
   game = makeTutorialGame();
   game.human.peak = 0;
   renderer = new Renderer(canvas, game);
+  measureFree();
   renderer.resize();
+  lastPhase = game.phase;
   ended = false; watching = false; paused = false; acc = 0; warned = new Set();
   setArmed(null);
   showMsg('', 0);
@@ -360,13 +365,50 @@ function buildAt(i) {
 
 // ---- input ----
 
-function clickTile(clientX, clientY) {
+// Does a tap on tile i do something? A valid start in the start window, land not ours once play begins.
+function tapActs(i) {
+  const me = game.human;
+  if (!game.isLand(i)) return false;
+  if (game.phase === 'start') return game.canSpawn(me, i % game.w, (i - i % game.w) / game.w);
+  return me.alive && game.owner[i] !== me.id;
+}
+
+// Touch assist: a tap that lands on water or a bad start spot acts on the nearest tile that would act, within
+// min(3 tiles, 14 CSS px) of the finger. Ties go to the owner with the most candidates in range, then the lower id.
+function assistTile(clientX, clientY) {
+  const r = canvas.getBoundingClientRect(), v = renderer.view, dpr = renderer.dpr;
+  const px = (clientX - r.left) * dpr, py = (clientY - r.top) * dpr;
+  const fx = (px - v.x) / v.scale, fy = (py - v.y) / v.scale; // finger in tile units
+  const rad = Math.min(3, 14 * dpr / v.scale);
+  const found = [];
+  for (let y = Math.max(0, Math.floor(fy - rad - 1)); y <= Math.min(game.h - 1, Math.ceil(fy + rad)); y++) {
+    for (let x = Math.max(0, Math.floor(fx - rad - 1)); x <= Math.min(game.w - 1, Math.ceil(fx + rad)); x++) {
+      const d = Math.hypot(x + 0.5 - fx, y + 0.5 - fy);
+      const i = y * game.w + x;
+      if (d <= rad && tapActs(i)) found.push({ i, d, o: game.owner[i] });
+    }
+  }
+  if (!found.length) return -1;
+  const eps = 1e-9, best = Math.min(...found.map(c => c.d));
+  const near = found.filter(c => c.d <= best + eps);
+  if (near.length === 1) return near[0].i;
+  const count = new Map();
+  for (const c of found) count.set(c.o, (count.get(c.o) || 0) + 1);
+  near.sort((a, b) => (count.get(b.o) - count.get(a.o)) || (a.o - b.o) || (a.i - b.i));
+  return near[0].i;
+}
+
+function clickTile(clientX, clientY, touch) {
   if (mode !== 'game' || ended) return;
   if (paused && (!armed || !el('pause').hidden)) return; // while paused only a build can be placed
-  const i = renderer.tileAt(clientX, clientY);
-  if (i < 0) return;
+  let i = renderer.tileAt(clientX, clientY);
   const me = game.human;
-  if (armed) { if (me.alive) buildAt(snapTile(armed, i)); return; }
+  if (armed) { if (i >= 0 && me.alive) buildAt(snapTile(armed, i)); return; }
+  if (touch && (i < 0 || !tapActs(i)) && !(i >= 0 && game.phase === 'play' && game.isLand(i))) {
+    const a = assistTile(clientX, clientY);
+    if (a >= 0) i = a;
+  }
+  if (i < 0) return;
   if (game.phase === 'start') {
     const x = i % game.w, y = (i - x) / game.w;
     if (!game.spawn(me, x, y)) showMsg(game.isLand(i) ? 'Too close to another start.' : 'Pick land, not water.', 2);
@@ -419,7 +461,7 @@ const pointerEnd = e => {
   if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
   if (pointers.size === 0 && !dragged && e.type === 'pointerup' && e.button === 2 && armed) setArmed(null);
-  else if (pointers.size === 0 && !dragged && e.type === 'pointerup') clickTile(e.clientX, e.clientY);
+  else if (pointers.size === 0 && !dragged && e.type === 'pointerup') clickTile(e.clientX, e.clientY, e.pointerType === 'touch');
   if (pointers.size < 2) pinchDist = 0;
 };
 canvas.addEventListener('pointerup', pointerEnd);
@@ -553,6 +595,30 @@ function updatePhone() {
   c.toggle('fold', phone && !portrait && innerWidth < 576);
   if (!c.contains('fold')) closeBuildFold();
   if (!phone) el('hud').classList.remove('open');
+  measureFree();
+}
+// Phone: the map's free area sits between the top row (Menu button, compact HUD) and the bottom rows.
+function measureFree() {
+  if (!renderer || !document.body.classList.contains('phone')) return;
+  const shown = n => {
+    if (!n) return null;
+    const cs = getComputedStyle(n);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+    const r = n.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r : null;
+  };
+  const hud = el('hud'), wasOpen = hud.classList.contains('open');
+  if (wasOpen) hud.classList.remove('open'); // measured compact: opening the HUD must not move the map
+  const tops = [shown(el('pauseBtn')), shown(hud)].filter(Boolean);
+  if (wasOpen) hud.classList.add('open');
+  const fold = document.body.classList.contains('fold');
+  const bots = (fold ? ['bottom', 'buildToggle'] : ['build', 'bottom']).map(n => shown(el(n))).filter(Boolean);
+  const c = canvas.getBoundingClientRect();
+  let top = c.top, bottom = c.bottom;
+  if (tops.length) top = Math.max(...tops.map(r => r.bottom)) + 4;
+  if (bots.length) bottom = Math.min(...bots.map(r => r.top)) - 4;
+  if (bottom - top < 50) { top = c.top; bottom = c.bottom; }
+  renderer.setFree({ x: 0, y: top, w: c.width, h: bottom - top });
 }
 updatePhone();
 window.addEventListener('resize', () => { updatePhone(); renderer.resize(); });
@@ -864,6 +930,12 @@ function frame(now) {
   el('start').hidden = !(inGame && !tutorial && game.phase === 'start');
   if (inGame && game.phase === 'start') {
     el('start').textContent = `${game.human.spawned ? 'Click to move your start' : 'Click open land to place your start'}: ${Math.ceil(game.startLeft)}s`;
+  }
+  if (inGame && !tutorial) {
+    // Phone: once play begins, ease to your start unless the player moved the camera during the start window.
+    if (lastPhase === 'start' && game.phase === 'play' && document.body.classList.contains('phone') &&
+        game.human.spawned && game.human.alive && !renderer.touched) renderer.easeToStart(game.human.spawnX, game.human.spawnY);
+    lastPhase = game.phase;
   }
   renderer.armed = mode === 'game' ? armed : null;
   renderer.hoverTile = armed && mode === 'game' && mouse.tile >= 0 ? snapTile(armed, mouse.tile) : mouse.tile;
