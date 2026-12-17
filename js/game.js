@@ -53,6 +53,103 @@ class Game {
       counts[type] = (counts[type] || 0) + 1;
       this.addPlayer(`${BOT_TYPES[type].label} ${counts[type]}`, PLAYER_COLORS[(b + 1) % PLAYER_COLORS.length], type);
     });
+    // Teams: rules.teams is a team number per player id (id 0 is the human). Absent or empty = free-for-all.
+    const tm = this.rules.teams;
+    this.teamsOn = !!(tm && tm.length);
+    if (this.teamsOn && tm.length !== this.players.length) throw new Error(`rules.teams has ${tm.length} entries for ${this.players.length} players`);
+    for (const p of this.players) p.team = this.teamsOn ? tm[p.id] : -1;
+    this.teamCount = this.teamsOn ? Math.max(...tm) + 1 : 0;
+    if (this.teamsOn) this.rules.relations = false; // no Diplomacy in team games
+    this.teamNetNext = 0;           // game time of the next once-a-second team trade pass
+    this.transfers = [];            // troop sends between teammates in flight: { from, to, troops, at, x, y, tx, ty }
+    this.sendStats = { sent: 0, taken: 0, returned: 0, lost: 0 };
+  }
+
+  // Players a and b (ids) are on the same side: the same player, or teammates in a team game.
+  ally(a, b) {
+    return a === b || (this.teamsOn && a >= 0 && b >= 0 && this.players[a].team === this.players[b].team);
+  }
+
+  // The owners of the land touching p's border (4 neighbours), other than p and neutral.
+  borderOwners(p) {
+    const w = this.w, owner = this.owner, id = p.id, seen = new Set();
+    for (const t of p.border) {
+      const x = t % w;
+      let o;
+      if (x > 0 && (o = owner[t - 1]) !== NEUTRAL && o !== id) seen.add(o);
+      if (x < w - 1 && (o = owner[t + 1]) !== NEUTRAL && o !== id) seen.add(o);
+      if (t >= w && (o = owner[t - w]) !== NEUTRAL && o !== id) seen.add(o);
+      if ((o = owner[t + w]) !== undefined && o !== NEUTRAL && o !== id) seen.add(o);
+    }
+    return seen;
+  }
+
+  // Team games, once a second: teammates whose land touches (in a chain) form a trade group; p.net is
+  // the group's other members, at most teamNetMax. Dead or unplaced players have 0.
+  stepTeamNet() {
+    const parent = this.players.map((_, i) => i);
+    const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+    const live = p => p.alive && p.spawned;
+    for (const p of this.players) {
+      if (!live(p)) continue;
+      for (const o of this.borderOwners(p)) {
+        const q = this.players[o];
+        if (live(q) && q.team === p.team) parent[find(p.id)] = find(o);
+      }
+    }
+    const size = new Map();
+    for (const p of this.players) if (live(p)) size.set(find(p.id), (size.get(find(p.id)) || 0) + 1);
+    for (const p of this.players) p.net = live(p) ? Math.min(size.get(find(p.id)) - 1, this.rules.teamNetMax) : 0;
+  }
+
+  // ---- Troop sends between teammates -----------------------------------------------------------
+
+  // Whether some tile of p has a 4-neighbour owned by q.
+  touchesLand(p, q) { return this.borderOwners(p).has(q.id); }
+
+  canSend(p, q) {
+    if (!this.teamsOn || this.phase !== 'play' || p === q) return false;
+    if (!p.alive || !p.spawned || !q.alive || !q.spawned || !this.ally(p.id, q.id)) return false;
+    if (p.troops < 1 || !this.touchesLand(p, q)) return false;
+    return this.transfers.filter(t => t.from === p.id).length < this.rules.maxSends;
+  }
+
+  // Sends troops to a teammate whose land touches p's; they arrive after sendDelay (see stepTransfers).
+  sendTroops(p, q, troops) {
+    if (!this.canSend(p, q)) return false;
+    troops = Math.min(troops, p.troops);
+    if (!(troops > 0)) return false;
+    p.troops -= troops;
+    // Where the arrow runs: the mean of p's border tiles that touch q, and of the q tiles they touch.
+    const w = this.w, mine = [], theirs = new Set();
+    for (const t of p.border) {
+      let hit = false;
+      for (const j of this.neighbors(t)) if (this.owner[j] === q.id) { theirs.add(j); hit = true; }
+      if (hit) mine.push(t);
+    }
+    const mean = a => { let sx = 0, sy = 0; for (const t of a) { sx += t % w; sy += Math.floor(t / w); } return [sx / a.length, sy / a.length]; };
+    const [x, y] = mean(mine), [tx, ty] = mean([...theirs]);
+    this.transfers.push({ from: p.id, to: q.id, troops, at: this.time + this.rules.sendDelay, x, y, tx, ty });
+    q.gotFrom = q.gotFrom || {};
+    q.gotFrom[p.id] = this.time;
+    this.sendStats.sent += troops;
+    return true;
+  }
+
+  // Sends that have arrived: the receiver takes what fits under its cap, the rest goes back to the sender
+  // (which may then sit above its cap) or is lost if the sender has fallen.
+  stepTransfers() {
+    const keep = [], St = this.sendStats;
+    for (const t of this.transfers) {
+      if (t.at > this.time + 1e-9) { keep.push(t); continue; }
+      const s = this.players[t.from], r = this.players[t.to];
+      let take = 0;
+      if (r.alive) { take = Math.min(t.troops, Math.max(0, this.capOf(r) - r.troops)); r.troops += take; }
+      const rest = t.troops - take;
+      St.taken += take;
+      if (s.alive) { s.troops += rest; St.returned += rest; } else St.lost += rest;
+    }
+    this.transfers = keep;
   }
 
   addPlayer(name, color, botType) {
@@ -284,6 +381,7 @@ class Game {
   // other starts, plenty of cheap plains nearby and land (not water) to grow into. Bots look more
   // the better they are: Easy takes the first spot, Medium 3, Hard 10, Expert 60.
   findStart(p, looks = 1) {
+    if (this.teamsOn) looks = Math.max(looks, 10);
     const smart = looks > 1;
     let best = null, bestScore = -1, found = 0;
     for (let tries = 0; tries < 3000 && found < looks; tries++) {
@@ -303,6 +401,17 @@ class Game {
           if (t === PLAINS && dx * dx + dy * dy <= 64) plains++;
         }
         score = near + plains * 0.3 + room * 0.1;
+        if (this.teamsOn) {
+          // Team games: start near teammates' starts and far from enemy starts (a term with no such start counts 0).
+          let dTeam = Infinity, dEnemy = Infinity;
+          for (const q of this.players) {
+            if (q === p || !q.spawned) continue;
+            const d = Math.hypot(q.spawnX - x, q.spawnY - y);
+            if (q.team === p.team) dTeam = Math.min(dTeam, d); else dEnemy = Math.min(dEnemy, d);
+          }
+          if (dTeam < Infinity) score += this.rules.teamNear * (40 - Math.min(40, dTeam));
+          if (dEnemy < Infinity) score += this.rules.teamFar * Math.min(40, dEnemy);
+        }
       }
       if (score > bestScore) { best = [x, y]; bestScore = score; }
     }
@@ -319,7 +428,12 @@ class Game {
   stepStart() {
     this.startLeft -= TICK;
     const elapsed = this.rules.spawnTime - this.startLeft;
-    for (const p of this.players) if (p.isBot && p.alive && !p.spawned && elapsed >= p.spawnAt) this.placeBot(p);
+    for (const p of this.players) {
+      if (!p.isBot || !p.alive || p.spawned || elapsed < p.spawnAt) continue;
+      // Team games: the human's teammates give the human a few seconds to place first, so they can settle near.
+      if (this.teamsOn && p.team === this.human.team && this.human.alive && !this.human.spawned && elapsed < 6) continue;
+      this.placeBot(p);
+    }
     if (this.startLeft > 0) return;
     for (const p of this.players) {
       if (!p.alive || p.spawned) continue;
@@ -406,6 +520,7 @@ class Game {
   launchAttack(p, target, troops, aim) {
     troops = Math.min(troops, p.troops);
     if (!p.alive || target === p.id || troops < 1) return false;
+    if (this.ally(p.id, target)) return false;
     if (!this.touches(p.id, target)) return false;
     // At most this.rules.maxFronts attacks at once; more troops at a target already being attacked just join it.
     if (this.attacks.filter(a => a.attacker === p.id).length >= this.rules.maxFronts) {
@@ -470,7 +585,7 @@ class Game {
       let cost = this.rules.tileCost * mult;
       for (const j of this.neighbors(i)) {
         const o = this.owner[j];
-        if (o !== NEUTRAL && o !== attacker) { cost *= this.rules.contested; break; }
+        if (o !== NEUTRAL && !this.ally(o, attacker)) { cost *= this.rules.contested; break; }
       }
       return cost;
     }
@@ -591,7 +706,7 @@ class Game {
 
   // Players a and b are enemies for ships: never the same player; under Diplomacy not when either holds the other at Friendly or better.
   hostile(a, b) {
-    if (a === b) return false;
+    if (a === b || this.ally(a, b)) return false;
     if (this.rules.relations) { const f = this.rules.relFriend; if (this.standing(a, b) >= f || this.standing(b, a) >= f) return false; }
     return true;
   }
@@ -619,6 +734,7 @@ class Game {
   sendBoat(p, target, landmass, troops, near = -1, opts = null) {
     troops = Math.min(troops, p.troops);
     if (!p.alive || troops < this.rules.tileCost * 3 || target === p.id) return false;
+    if (this.ally(p.id, target)) return false;
     if (this.boats.filter(b => b.owner === p.id).length >= this.rules.maxBoats) return false;
     const nx = near % this.w, ny = Math.floor(near / this.w), R = this.rules;
     let skipped = false;
@@ -691,7 +807,7 @@ class Game {
       }
       // Landed: whoever holds the beach now is the enemy.
       const target = this.owner[b.land];
-      if (target === p.id) { p.troops += b.troops; continue; }
+      if (target === p.id || this.ally(p.id, target)) { p.troops += b.troops; continue; } // own or a teammate's beach: the troops come home
       const cost = this.tileCost(b.land, target, p.id);
       if (b.troops < cost) continue; // too few to take the beach: lost
       b.troops -= cost;
@@ -733,6 +849,8 @@ class Game {
     }
     this.attacks = keep;
     this.stepBoats();
+    if (this.transfers.length) this.stepTransfers();
+    if (this.teamsOn && this.time >= this.teamNetNext - 1e-9) { this.teamNetNext = this.time + 1; this.stepTeamNet(); }
     if (this.rules.relations && this.time >= this.relNext - 1e-9) { this.relNext = this.time + 1; this.stepRelations(); }
     if (this.rules.buildings) { this.stepBuildings(); this.stepShips(); }
     for (const p of this.players) if (p.tiles > p.peak) p.peak = p.tiles;
@@ -763,7 +881,8 @@ class Game {
     let cities = 0, cap = 0;
     for (const b of this.buildings) if (b.done && b.owner === p.id) { if (b.kind === 'city') cities++; else if (b.kind === 'capital') cap = this.rules.capitalCap; }
     const trade = this.rules.relations && p.tradeFriends ? 1 + this.rules.relTradeCap * p.tradeFriends : 1;
-    return maxTroops(p.tiles) * (1 + this.rules.cityCap * cities + cap) * trade;
+    const net = this.teamsOn && p.net ? 1 + this.rules.teamNetCap * p.net : 1;
+    return maxTroops(p.tiles) * (1 + this.rules.cityCap * cities + cap) * trade * net;
   }
 
   capitalOn() { return !!(this.rules.buildings && this.rules.capital); }
@@ -833,6 +952,7 @@ class Game {
       else if (b.kind === 'port') r += this.rules.portGold + this.rules.portTrade * this.tradePartners(b);
       else if (b.kind === 'capital') r += this.rules.capitalGold;
     }
+    if (this.teamsOn && p.net) r *= 1 + this.rules.teamNetGold * p.net;
     return r;
   }
 
@@ -882,7 +1002,7 @@ class Game {
       for (let yy = Math.max(0, y - r); yy <= Math.min(this.h - 1, y + r) && !near; yy++) {
         for (let xx = Math.max(0, x - r); xx <= Math.min(w - 1, x + r); xx++) {
           const o = this.owner[yy * w + xx];
-          if (o !== NEUTRAL && o !== p.id && (xx - x) ** 2 + (yy - y) ** 2 <= r * r) { near = true; break; }
+          if (o !== NEUTRAL && !this.ally(o, p.id) && (xx - x) ** 2 + (yy - y) ** 2 <= r * r) { near = true; break; }
         }
       }
       if (!near) return 'Siege camps go near an enemy border';
@@ -1108,8 +1228,13 @@ class Game {
     h.t.push(this.time);
     h.tiles.push(this.players.map(p => p.tiles));
     h.troops.push(this.players.map(p => Math.round(p.troops)));
+    if (this.teamsOn) {
+      const tt = new Array(this.teamCount).fill(0);
+      for (const p of this.players) if (p.alive && p.spawned) tt[p.team] += p.tiles;
+      (h.teamTiles = h.teamTiles || []).push(tt);
+    }
     if (h.t.length > 600) {
-      for (const k of ['t', 'tiles', 'troops']) h[k] = h[k].filter((_, i) => i % 2 === 0);
+      for (const k of this.teamsOn ? ['t', 'tiles', 'troops', 'teamTiles'] : ['t', 'tiles', 'troops']) h[k] = h[k].filter((_, i) => i % 2 === 0);
       this.sampleEvery *= 2;
     }
   }
@@ -1126,10 +1251,38 @@ class Game {
     return null;
   }
 
+  // Team games: tiles held by the living members of team t.
+  teamLand(t) {
+    let n = 0;
+    for (const p of this.players) if (p.team === t && p.alive && p.spawned) n += p.tiles;
+    return n;
+  }
+
+  // The winning team number, or null while the match is on (and always null in free-for-all).
+  // Same ends as winner(): a team at winShare of the land, the last team standing, or at the clock the
+  // most land (ties: more combined troops, then the lower team number). After "keep playing" only the last team ends it.
+  teamWinner() {
+    if (!this.teamsOn || this.phase === 'start') return null;
+    const land = new Array(this.teamCount).fill(0), troops = new Array(this.teamCount).fill(0), live = [];
+    for (const p of this.players) {
+      if (!p.alive || !p.spawned) continue;
+      land[p.team] += p.tiles; troops[p.team] += p.troops;
+      if (!live.includes(p.team)) live.push(p.team);
+    }
+    if (!live.length) return null;
+    if (live.length === 1) return live[0];
+    if (this.freeplay) return null;
+    let top = live[0];
+    for (const t of live) if (land[t] > land[top] || (land[t] === land[top] && (troops[t] > troops[top] || (troops[t] === troops[top] && t < top)))) top = t;
+    if (land[top] >= this.landTiles * this.rules.winShare || this.time >= this.rules.matchTime) return top;
+    return null;
+  }
+
   // 'win', 'lose' or null.
   outcome() {
     const h = this.human;
     if (!h.spawned) return null;
+    if (this.teamsOn) { const t = this.teamWinner(); return t === null ? null : t === h.team ? 'win' : 'lose'; }
     if (!h.alive) return 'lose';
     const w = this.winner();
     return w ? (w === h ? 'win' : 'lose') : null;

@@ -974,6 +974,249 @@ check('capital: ECON.capital false => no capitals, no effects, no refound', () =
   return 'ok';
 });
 
+// ---- Teams (P30). tgame: a crafted game with `teams` (a team number per player id, id 0 = human), passive bots,
+// everyone spawned, phase play. carve gives the land out in row order by share; chain puts discs touching in a row.
+rb(`
+  function tgame(teams, over, seed) {
+    seed = seed || 31676;
+    const g = new Game(generateMap(220, 140, seed), seed, teams.slice(1).map(() => 'easy'), Object.assign({ teams }, over || {}));
+    for (const p of g.players) { if (p.isBot) p.passive = true; p.spawned = true; }
+    g.phase = 'play'; g.time = 100;
+    return g;
+  }
+  function carve(g, ids, fracs) {
+    const land = [];
+    for (let i = 0; i < g.w * g.h; i++) if (g.isLand(i)) land.push(i);
+    let pos = 0;
+    ids.forEach((id, n) => { const cnt = Math.floor(land.length * fracs[n]); for (let c = 0; c < cnt; c++) g.setOwner(land[pos++], id); });
+  }
+  // Discs of radius 3, 6 tiles apart, so each touches the next one: ids[0] at cx-6, ids[1] at cx, ids[2] at cx+6.
+  function chain(g, ids, gapLast) {
+    const [cx, cy] = block(g);
+    ids.forEach((id, k) => disc(g, g.players[id], cx + (k - 1) * 6 + (gapLast && k === 2 ? 3 : 0), cy, 3));
+    return [cx, cy];
+  }
+  // A game where every player has a passive team-mate-or-not neighbour chain and a human who is out of the picture.
+  function startedGame(teams, lineup, seed, mapKey) {
+    const g = new Game(mapKey ? loadWorldMap(mapKey) : generateMap(220, 140, seed), seed, lineup, { teams });
+    return g;
+  }
+`);
+
+check('teams: attack and boat at a teammate refused, at an enemy started', () => {
+  const r = rb(`(function () {
+    const g = tgame([0, 0, 1]), a = g.players[0], b = g.players[1], e = g.players[2];
+    chain(g, [0, 1, 2]);
+    a.troops = b.troops = e.troops = 5000;
+    const out = {};
+    out.atkMate = g.launchAttack(a, 1, 500); out.atkEnemy = g.launchAttack(b, 2, 500);
+    out.attacks = g.attacks.map(t => t.attacker + '>' + t.target).join(',');
+    const [c, t] = coast({ teams: [0, 0, 1] }), h = c.players[0], m = c.players[1], f = c.players[2];
+    // the teammate gets a coast spot, the enemy the first coast spot a boat can reach
+    const t1 = coastNear(c, t, 8, 0, t);
+    disc(c, m, t1 % c.w, Math.floor(t1 / c.w), 1);
+    let t2 = -1;
+    for (let i = 0; i < c.w * c.h && t2 < 0; i++) {
+      if (!c.isLand(i) || c.portHome(i) < 0 || c.owner[i] !== NEUTRAL || Math.hypot(i % c.w - t % c.w, Math.floor(i / c.w) - Math.floor(t / c.w)) < 8) continue;
+      c.setOwner(i, 2);
+      if (c.sendBoat(h, 2, null, 1000)) { c.boats.pop(); h.troops = 5000; t2 = i; } else c.setOwner(i, NEUTRAL);
+    }
+    out.found = t2;
+    const before = c.boats.length;
+    out.boatMate = c.sendBoat(h, 1, null, 1000); out.boatEnemy = c.sendBoat(h, 2, null, 1000);
+    out.boats = c.boats.length - before;
+    return out;
+  })()`);
+  assert(r.atkMate === false, 'attack at a teammate was started');
+  assert(r.atkEnemy === true && r.attacks === '1>2', 'attack at an enemy not started: ' + r.attacks);
+  assert(r.boatMate === false, 'boat at a teammate was started');
+  assert(r.boatEnemy === true && r.boats === 1, 'boat at an enemy not started: ' + JSON.stringify(r));
+  return 'ok';
+});
+
+check('teams: ally is symmetric, and in free-for-all ally(a, b) is a === b', () => {
+  const r = rb(`(function () {
+    const t = [0, 1, 0, 1, 2, 2], g = tgame(t), f = tgame([0, 0, 0, 0], { teams: [] }), bad = [];
+    for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) {
+      if (g.ally(a, b) !== g.ally(b, a)) bad.push('asym ' + a + b);
+      if (g.ally(a, b) !== (a === b || t[a] === t[b])) bad.push('team ' + a + b);
+    }
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) if (f.ally(a, b) !== (a === b)) bad.push('ffa ' + a + b);
+    return { bad, off: f.teamsOn, neg: g.ally(-1, 0) || g.ally(0, -1) };
+  })()`);
+  assert(r.bad.length === 0, 'ally wrong: ' + r.bad.join(' '));
+  assert(r.off === false && r.neg === false, 'FFA teamsOn or ally with neutral');
+  return 'ok';
+});
+
+check('teams: team win at 80% combined land, outcome win/null, clock tie goes to troops', () => {
+  const r = rb(`(function () {
+    const o = {};
+    let g = tgame([0, 0, 0, 1, 1]);
+    carve(g, [1, 2, 3, 4], [0.39, 0.39, 0.1, 0.05]); o.below = g.teamWinner();
+    g = tgame([0, 0, 0, 1, 1]);
+    carve(g, [1, 2, 3, 4], [0.41, 0.41, 0.1, 0.05]);
+    o.team = g.teamWinner(); o.each = g.players[1].tiles < g.landTiles * 0.8 && g.players[2].tiles < g.landTiles * 0.8; o.win = g.winner() === null ? 'no player winner' : 'player winner';
+    g.players[0].alive = false; o.humanDeadWin = g.outcome();
+    g = tgame([0, 0, 0, 1, 1]);
+    carve(g, [1, 2, 3, 4], [0.3, 0.3, 0.2, 0.15]); g.players[0].alive = false; o.fighting = g.outcome(); o.fightingW = g.teamWinner();
+    g = tgame([0, 0, 0, 1, 1]);
+    carve(g, [3, 4], [0.45, 0.45]); o.lose = g.outcome();
+    g = tgame([0, 1]); carve(g, [0, 1], [0.3, 0.3]); g.time = g.rules.matchTime;
+    g.players[0].troops = 100; g.players[1].troops = 200; o.tieMoreTroops1 = g.teamWinner();
+    g.players[0].troops = 300; o.tieMoreTroops0 = g.teamWinner();
+    g.players[0].troops = 200; o.tieNumber = g.teamWinner();
+    g.freeplay = true; o.freeplay = g.teamWinner();
+    const f = new Game(generateMap(220, 140, 5), 5, ['easy', 'easy']); o.ffa = f.teamWinner();
+    return o;
+  })()`);
+  assert(r.below === null, 'a team below 80% won: ' + r.below);
+  assert(r.team === 0 && r.each, 'team 0 did not win at 80% combined: ' + r.team);
+  assert(r.humanDeadWin === 'win', 'human dead, team won: ' + r.humanDeadWin);
+  assert(r.fighting === null && r.fightingW === null, 'human dead while the match is on: ' + r.fighting);
+  assert(r.lose === 'lose' || r.lose === null, 'unexpected ' + r.lose);
+  assert(r.tieMoreTroops1 === 1 && r.tieMoreTroops0 === 0 && r.tieNumber === 0, 'clock tie: ' + [r.tieMoreTroops1, r.tieMoreTroops0, r.tieNumber]);
+  assert(r.freeplay === null && r.ffa === null, 'freeplay or FFA teamWinner not null');
+  return 'ok';
+});
+
+check('teams: hostile is false between teammates, and a warship leaves a teammate boat alone', () => {
+  const r = rb(`(function () {
+    const g = tgame([0, 0, 1]), o = { h01: g.hostile(0, 1), h10: g.hostile(1, 0), h02: g.hostile(0, 2), h12: g.hostile(1, 2) };
+    for (const teams of [[0, 0, 1], [0, 1, 1]]) {
+      const [c, t] = coast({ teams }), port = fakePort(c, 0, t);
+      const boat = stuckBoat(c, t, 100, 10);   // owner 1, close to the port
+      for (let k = 0; k < 60 && c.boats.indexOf(boat) >= 0; k++) c.step();
+      o[teams.join('')] = { sunk: c.boats.indexOf(boat) < 0, splash: c.splashes.length, target: port.ship.target === boat };
+    }
+    return o;
+  })()`);
+  assert(r.h01 === false && r.h10 === false && r.h02 === true && r.h12 === true, 'hostile: ' + JSON.stringify([r.h01, r.h10, r.h02, r.h12]));
+  assert(r['001'].sunk === false && r['001'].splash === 0, 'warship took a teammate boat: ' + JSON.stringify(r['001']));
+  assert(r['011'].sunk === true, 'control: warship did not sink an enemy boat: ' + JSON.stringify(r['011']));
+  return 'ok';
+});
+
+check('teams: trade network counts touching teammates, capped, and FFA is unchanged', () => {
+  const r = rb(`(function () {
+    const o = {};
+    let g = tgame([1, 0, 0, 0]); g.players[0].spawned = false; chain(g, [1, 2, 3]); g.stepTeamNet();
+    o.chain = [1, 2, 3].map(i => g.players[i].net); o.human = g.players[0].net || 0;
+    const h = g.players[2], base = maxTroops(h.tiles);
+    o.capRatio = g.capOf(h) / base;
+    const g0 = g.goldRateOf(h); h.net = 0; o.goldRatio = g0 / g.goldRateOf(h);
+    g = tgame([1, 0, 0, 0]); g.players[0].spawned = false; chain(g, [1, 2, 3], true); g.stepTeamNet();
+    o.split = [1, 2, 3].map(i => g.players[i].net);
+    g = tgame([1, 0, 0, 0], { teamNetMax: 1 }); g.players[0].spawned = false; chain(g, [1, 2, 3]); g.stepTeamNet();
+    o.capped = [1, 2, 3].map(i => g.players[i].net);
+    g = tgame([1, 0, 0, 0]); g.players[0].spawned = false; chain(g, [1, 2, 3]); g.players[3].alive = false; g.stepTeamNet();
+    o.dead = [1, 2, 3].map(i => g.players[i].net);
+    const mk = over => { const f = new Game(generateMap(220, 140, 31676), 31676, ['easy', 'easy'], over); for (const p of f.players) p.spawned = true; f.phase = 'play'; f.time = 100; chain(f, [0, 1, 2]); return f; };
+    const f1 = mk({}), f2 = mk({ teams: [] });
+    f2.players.forEach(p => { p.net = 2; });
+    f2.stepTeamNet = null;
+    o.ffa = f1.players.every((p, i) => f1.capOf(p) === f2.capOf(f2.players[i]) && f1.goldRateOf(p) === f2.goldRateOf(f2.players[i]));
+    return o;
+  })()`);
+  assert(r.chain.join() === '2,2,2', 'chain nets ' + r.chain);
+  assert(Math.abs(r.capRatio - 1.08) < 1e-9, 'cap ratio ' + r.capRatio);
+  assert(Math.abs(r.goldRatio - 1.2) < 1e-9, 'gold ratio ' + r.goldRatio);
+  assert(r.split.join() === '1,1,0', 'split nets ' + r.split);
+  assert(r.capped.join() === '1,1,1', 'capped nets ' + r.capped);
+  assert(r.dead.join() === '1,1,0', 'dead member nets ' + r.dead);
+  assert(r.ffa === true, 'FFA capOf/goldRateOf changed');
+  return 'ok';
+});
+
+check('teams: 5v5 everyone spawns and teammates start closer than enemies (generated and smallest real map)', () => {
+  const r = rb(`(function () {
+    let small = null, sl = Infinity;
+    for (const k of Object.keys(WORLD_MAPS)) { const m = loadWorldMap(k); let n = 0; for (const t of m.terrain) if (t !== WATER) n++; if (n < sl) { sl = n; small = k; } }
+    const teams = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1], out = { small, land: sl };
+    for (const key of ['generated', small]) {
+      const g = startedGame(teams, Array(9).fill('medium'), 7919, key === 'generated' ? null : key);
+      playStart(g);
+      const ps = g.players, d = (a, b) => Math.hypot(a.spawnX - b.spawnX, a.spawnY - b.spawnY);
+      const res = { spawned: ps.filter(p => p.spawned).length, rows: [] };
+      for (const t of [0, 1]) {
+        let tm = 0, tn = 0, en = 0, ec = 0;
+        for (const a of ps) for (const b of ps) { if (a === b || a.team !== t || !a.spawned || !b.spawned) continue; if (b.team === t) { tm += d(a, b); tn++; } else { en += d(a, b); ec++; } }
+        res.rows.push([+(tm / tn).toFixed(1), +(en / ec).toFixed(1)]);
+      }
+      out[key] = res;
+    }
+    return out;
+  })()`);
+  for (const key of ['generated', r.small]) {
+    const x = r[key];
+    assert(x.spawned === 10, key + ': only ' + x.spawned + ' spawned');
+    for (const [mate, enemy] of x.rows) assert(mate < enemy, key + ': teammates ' + mate + ' not closer than enemies ' + enemy);
+  }
+  return r.small + ' (' + r.land + ' land): ' + JSON.stringify(r[r.small].rows);
+});
+
+check('teams: 3v3 bot game, 2000 ticks, no attack or boat between teammates', () => {
+  const r = rb(`(function () {
+    const g = startedGame([0, 0, 0, 0, 1, 1, 1], ['hard', 'medium', 'hard', 'hard', 'medium', 'hard'], 4242);
+    g.human.alive = false;
+    let bad = 0, started = 0;
+    const ol = g.launchAttack.bind(g), ob = g.sendBoat.bind(g);
+    g.launchAttack = (p, t, tr, aim) => { const al = t >= 0 && g.ally(p.id, t), ok = ol(p, t, tr, aim); if (ok) { started++; if (al) bad++; } return ok; };
+    g.sendBoat = (p, t, ...rest) => { const al = t >= 0 && g.ally(p.id, t), ok = ob(p, t, ...rest); if (ok) { started++; if (al) bad++; } return ok; };
+    playStart(g);
+    for (let k = 0; k < 2000; k++) g.step();
+    return { bad, started, sane: sane(g) };
+  })()`);
+  assert(r.bad === 0, r.bad + ' attacks or boats started at a teammate');
+  assert(!r.sane, 'bad value: ' + r.sane);
+  assert(r.started > 0, 'no attacks at all (test is empty)');
+  return r.started + ' started, none at a teammate';
+});
+
+check('teams: 2v2 same seed twice gives identical tile counts', () => {
+  const t = () => rb(`(function () {
+    const g = startedGame([0, 0, 0, 1, 1], ['hard', 'hard', 'hard', 'hard'], 9090);
+    g.human.alive = false; playStart(g); steps(g, 90); return tiles(g) + '|' + g.players.map(p => Math.round(p.troops)).join(',');
+  })()`);
+  const a = t(), b = t();
+  assert(a === b, a + ' vs ' + b);
+  return a.split('|')[0];
+});
+
+check('teams: troop sends refused to a non-touching teammate and to an enemy, and conserve troops', () => {
+  const r = rb(`(function () {
+    const g = tgame([1, 0, 0, 1, 0]), [A, B, E, D] = [1, 2, 3, 4].map(i => g.players[i]), o = {};
+    g.players[0].spawned = false;
+    const [cx, cy] = chain(g, [1, 2, 3]);
+    let far = -1;
+    for (let i = 0; i < g.w * g.h && far < 0; i++) if (g.isLand(i) && Math.hypot(i % g.w - cx, Math.floor(i / g.w) - cy) > 50) far = i;
+    disc(g, D, far % g.w, Math.floor(far / g.w), 2);
+    for (const p of [A, B, E, D]) p.troops = 5000;
+    o.toFar = g.sendTroops(A, D, 100); o.toEnemy = g.sendTroops(B, E, 100); o.farEnemy = g.sendTroops(A, E, 100);
+    o.self = g.sendTroops(A, A, 100);
+    // B has room for 100 more; two sends of 150 and 150 fit the in-flight limit, the third is refused
+    g.stepTeamNet(); const cap = g.capOf(B); B.troops = cap - 100;
+    o.s1 = g.sendTroops(A, B, 150); o.s2 = g.sendTroops(A, B, 150); o.s3 = g.sendTroops(A, B, 150);
+    o.inflight = g.transfers.length; o.aTroops = A.troops;
+    o.arrow = g.transfers[0] && Math.abs(g.transfers[0].tx - g.transfers[0].x) <= 2 && g.transfers[0].tx > g.transfers[0].x;
+    steps(g, 1); o.stillFlying = g.transfers.length;
+    steps(g, 2); o.gone = g.transfers.length;
+    o.bTroops = B.troops; o.bCap = g.capOf(B);
+    // the sender falls while a send is in flight: whatever the receiver cannot take is lost
+    B.troops = g.capOf(B); o.s4 = g.sendTroops(A, B, 80); g.eliminate(A); steps(g, 3);
+    const S = g.sendStats; o.stats = S; o.sum = S.taken + S.returned + S.lost;
+    return o;
+  })()`);
+  assert(!r.toFar && !r.toEnemy && !r.farEnemy && !r.self, 'refusals: ' + JSON.stringify([r.toFar, r.toEnemy, r.farEnemy, r.self]));
+  assert(r.s1 && r.s2 && !r.s3 && r.inflight === 2, 'in-flight limit: ' + JSON.stringify([r.s1, r.s2, r.s3, r.inflight]));
+  assert(r.arrow, 'send arrow points the wrong way');
+  assert(r.stillFlying === 2 && r.gone === 0, 'send delay: ' + r.stillFlying + ' then ' + r.gone);
+  assert(r.bTroops <= r.bCap + 1e-6, 'receiver ended above cap: ' + r.bTroops + ' > ' + r.bCap);
+  assert(r.s4 && Math.abs(r.stats.sent - r.sum) < 1e-6, 'sent != taken + returned + lost: ' + JSON.stringify(r.stats));
+  assert(r.stats.lost > 0 && r.stats.returned > 0 && r.stats.taken > 0, 'accounting paths not all exercised: ' + JSON.stringify(r.stats));
+  return JSON.stringify(r.stats);
+});
+
 const ok = results.filter(Boolean).length;
 console.log(ok + '/' + results.length + ' passed');
 process.exit(ok === results.length ? 0 : 1);

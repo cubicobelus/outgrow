@@ -102,6 +102,13 @@ const ECON = {
   relFriend: 40,       // standing of Friendly (friends trade and bots spare them)
   relClose: 75,        // standing of Close
   relWar: -50,         // standing of War or worse
+  teamNetGold: 0.10,   // team games: share more gold for each teammate in your touching group (see teamNetMax)
+  teamNetCap: 0.04,    // ...and this share more troop cap for each of them
+  teamNetMax: 3,       // ...counting at most this many teammates (a group is teammates whose land touches in a chain)
+  teamNear: 1,         // team games, start score: points per tile closer to the nearest teammate's start (out of 40)
+  teamFar: 0.5,        // ...and per tile farther from the nearest enemy start (up to 40)
+  sendDelay: 2,        // seconds a troop send to a teammate takes to arrive
+  maxSends: 2,         // sends one player may have in flight at once
 };
 
 // Terrain ids index this table. Water cannot be taken. mult raises the cost of a tile and
