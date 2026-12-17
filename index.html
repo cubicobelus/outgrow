@@ -22,7 +22,7 @@
 
 <div id="hud" class="panel">
   <div class="clock"><span class="label" id="clockLabel">Time left</span><span id="clock"></span></div>
-  <div class="row"><span class="label">Troops</span><span id="troops"></span></div>
+  <div class="row" id="troopsRow"><span class="label">Troops</span><span id="troops"></span></div>
   <div class="bar" title="Troops toward your cap"><div id="fill"></div></div>
   <div class="row" id="goldRow" title="Gold comes in from your land. Spend it on buildings."><span class="label">Gold</span><span><span id="gold"></span> <span id="goldRate" class="dim"></span></span></div>
   <div class="row"><span class="label">Growth</span><span id="growth"></span></div>
@@ -36,6 +36,7 @@
   <table id="board"></table>
   <div class="side-row">
     <div id="speeds" class="seg"><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button><button data-speed="8">8x</button><button data-speed="16">16x</button></div>
+    <button id="speedBtn" title="Game speed: tap to change">1x</button>
     <button id="relBtn" title="Show or hide the leaderboard">Board</button>
     <button id="pauseToggle" title="Pause or resume (Space)">Pause</button>
     <button id="pauseBtn" title="Menu (Esc)">Menu</button>
@@ -50,6 +51,7 @@
 </div>
 
 <div id="build" class="panel"></div>
+<button id="buildToggle" title="Show or hide the build buttons">Build</button>
 
 <div id="tip" hidden></div>
 

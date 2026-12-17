@@ -165,27 +165,100 @@ button.ghost:hover { background: var(--btn); }
 
 [hidden] { display: none !important; }
 
-@media (max-width: 700px) {
-  #side { top: auto; bottom: 116px; left: 10px; right: 10px; }
-  #side button { padding: 5px 8px; }
-  /* The leaderboard is hidden on phones, so the zoom buttons take the free top-right corner. */
-  #zoomctl { top: 10px; bottom: auto; left: auto; right: 10px; flex-direction: column; }
-  #build { left: 10px; right: 10px; bottom: 64px; transform: none; justify-content: space-between; padding: 5px; gap: 3px; }
-  #build button { flex: 1; justify-content: center; padding: 4px 2px; gap: 3px; min-width: 0; }
-  #build button .nm { display: none; }
-  #board { display: none; }
-  #board.show { display: table; width: 100%; background: rgb(14, 21, 33); padding: 6px 8px; border-radius: 8px; box-sizing: border-box; pointer-events: auto; }
-    #relBtn:not([hidden]) { display: inline-block; }
-    #bottom { justify-content: center; width: calc(100% - 20px); gap: 6px; padding: 8px; }
-  #shares button { padding: 5px 7px; }
-  #shares button b { margin-left: 3px; }
-  #hover { display: none; }
-  #coach { top: auto; bottom: 200px; }
-  .card { padding: 20px; }
-  .card .foot { bottom: -20px; margin: 6px -20px -20px; padding: 8px 20px 16px; }
-  .card h1 { font-size: 32px; }
-  #mapGrid { grid-template-columns: repeat(2, 1fr); }
-}
+/* Phone layout: body.phone is set by updatePhone() in main.js (narrow screen, or a touch screen that is short).
+   body.portrait / body.landscape say which way up; body.fold (landscape, under 576 px wide) folds the build bar
+   into one Build button. Desktop never gets body.phone, so none of this touches it. */
+#speedBtn, #buildToggle { display: none; }
+body.phone { --pw: 58px; }
+body.phone .card { padding: 20px; }
+body.phone .card .foot { bottom: -20px; margin: 6px -20px -20px; padding: 8px 20px 16px; }
+body.phone .card h1 { font-size: 32px; }
+body.phone #mapGrid { grid-template-columns: repeat(2, 1fr); }
+body.phone #hover { display: none; }
+body.phone #tip { max-width: calc(100% - 16px); }
+body.phone #speeds { display: none; }
+body.phone #speedBtn { display: block; }
+body.phone #relBtn:not([hidden]) { display: block; }
+body.phone #board { display: none; }
+body.phone #board.show { display: table; position: fixed; background: rgb(14, 21, 33); padding: 6px 8px; border-radius: 8px; pointer-events: auto; }
+body.phone #side, body.phone .side-row { display: contents; }
+
+/* Every in-game button is at least 44 x 44. */
+body.phone #side button, body.phone #zoomctl button, body.phone #bottom button, body.phone #build button, body.phone #buildToggle { min-width: 44px; min-height: 44px; }
+body.phone #side button, body.phone #zoomctl button { position: fixed; width: var(--pw); height: 44px; padding: 0 4px; }
+body.phone #zoomctl button { position: static; }
+body.phone #zoomctl { display: flex; flex-direction: column; gap: 6px; padding: 0; background: none; border: 0; right: 10px; left: auto; bottom: auto; width: var(--pw); }
+
+/* Compact HUD: one line (clock, troops with the growth bar, gold); a tap opens the full list. */
+body.phone #hud { pointer-events: auto; cursor: pointer; top: 10px; left: 10px; min-width: 0; padding: 5px 10px; }
+body.phone #hud:not(.open) { display: grid; grid-template-columns: auto 1fr auto; column-gap: 12px; align-items: center; }
+body.phone #hud:not(.open) .clock { grid-column: 1; grid-row: 1 / span 2; border: 0; padding: 0; margin: 0; }
+body.phone #hud:not(.open) .label { display: none; }
+body.phone #hud:not(.open) .clock, body.phone #hud:not(.open) #clock { font-size: 18px; line-height: 1.2; }
+body.phone #hud:not(.open) #troopsRow { grid-column: 2; grid-row: 1; margin: 0; justify-content: center; white-space: nowrap; }
+body.phone #hud:not(.open) .bar { grid-column: 2; grid-row: 2; margin: 2px 0 0; }
+body.phone #hud:not(.open) #goldRow { grid-column: 3; grid-row: 1 / span 2; margin: 0; white-space: nowrap; }
+body.phone #hud:not(.open) #goldRow:not([hidden]) { display: block; text-align: right; }
+body.phone #hud:not(.open) > .row:not(#troopsRow):not(#goldRow), body.phone #hud:not(.open) #attacks { display: none; }
+body.phone #hud.open { display: block; padding: 10px 12px; }
+body.phone #hud.open .label { display: inline; }
+body.phone #hud.open .clock { display: flex; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+body.phone #hud.open .row { display: flex; margin: 2px 0; }
+body.phone #hud.open .bar { margin: 4px 0 6px; }
+body.phone #hud.open #attacks { display: block; }
+body.tutorial.phone #hud .clock { display: none; }
+
+body.phone #feed { position: fixed; top: 62px; left: 10px; font-size: 13px; }
+body.phone #feed div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.phone #hud.open ~ #side #feed, body.phone #board.show ~ #feed { display: none; }
+body.phone #msg, body.phone #paused, body.phone #start { top: 64px; max-width: calc(100% - 20px); text-align: center; }
+
+/* Bottom rows: shares, builds; no panel background so the buttons keep their size. */
+body.phone #bottom { transform: none; padding: 0; gap: 0; background: none; border: 0; bottom: 10px; left: 10px; width: auto; }
+body.phone #shares { gap: 6px; }
+body.phone #shares button { padding: 0 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
+body.phone #shares button b { margin: 0; font-size: 12px; }
+body.phone #build { transform: none; padding: 0; gap: 6px; background: none; border: 0; left: auto; right: 10px; bottom: 10px; }
+body.phone #build button { flex-direction: column; justify-content: center; gap: 1px; padding: 2px; width: 44px; height: 44px; }
+body.phone #build button .nm { display: none; }
+body.phone #build button .t { align-items: center; }
+body.phone #buildToggle { position: fixed; right: 10px; bottom: 10px; width: var(--pw); height: 44px; padding: 0 4px; pointer-events: auto; }
+body.phone.fold #buildToggle { display: block; }
+body.phone.fold #build { display: none; }
+body.phone.fold #build.open { display: flex; right: auto; left: 10px; bottom: 60px; }
+body.phone #coach { top: auto; }
+
+/* Portrait: top row (HUD, Menu), one right-hand column, two full-width rows at the bottom. */
+body.phone.portrait #hud { right: calc(var(--pw) + 20px); }
+body.phone.portrait #pauseBtn { top: 10px; right: 10px; }
+body.phone.portrait #pauseToggle { top: 60px; right: 10px; }
+body.phone.portrait #speedBtn { top: 110px; right: 10px; }
+body.phone.portrait #relBtn { top: 160px; right: 10px; }
+body.phone.portrait #zoomctl { top: 210px; }
+body.phone.portrait #bottom, body.phone.portrait #build { left: 10px; right: 10px; width: auto; }
+body.phone.portrait #bottom { display: block; }
+body.phone.portrait #shares { width: 100%; }
+body.phone.portrait #shares button { flex: 1; min-width: 0; }
+body.phone.portrait #build { bottom: 60px; }
+body.phone.portrait #build button { flex: 1; width: auto; min-width: 0; }
+body.phone.portrait #board.show { left: 10px; right: auto; bottom: 116px; width: calc(100% - var(--pw) - 30px); box-sizing: border-box; }
+body.phone.portrait #feed { max-width: calc(100% - var(--pw) - 30px); }
+body.phone.portrait #coach { bottom: 120px; }
+
+/* Landscape: HUD top-left, Menu / Pause / Speed / Board top-right, zoom centred on the right edge, one bottom row. */
+body.phone.landscape #hud { right: auto; max-width: calc(100% - 4 * var(--pw) - 50px); }
+body.phone.landscape #hud.open { width: 260px; }
+body.phone.landscape #relBtn { top: 10px; right: 10px; }
+body.phone.landscape #speedBtn { top: 10px; right: calc(var(--pw) + 16px); }
+body.phone.landscape #pauseToggle { top: 10px; right: calc(2 * var(--pw) + 22px); }
+body.phone.landscape #pauseBtn { top: 10px; right: calc(3 * var(--pw) + 28px); }
+body.phone.landscape #zoomctl { top: 50%; transform: translateY(-50%); }
+body.phone.landscape #board.show { top: 60px; right: calc(var(--pw) + 20px); left: auto; bottom: auto; }
+body.phone.landscape #feed { max-width: 40%; }
+body.phone.landscape #coach { bottom: 60px; }
+
+/* Leave the menu alone: the in-game panels stay hidden there. */
+body.phone.in-menu #hud, body.phone.in-menu #side, body.phone.in-menu #bottom, body.phone.in-menu #build, body.phone.in-menu #buildToggle, body.phone.in-menu #zoomctl { display: none; }
 
 /* How to play */
 .how { display: flex; flex-direction: column; gap: 12px; margin-bottom: 8px; }

@@ -194,9 +194,11 @@ function setShare(s) {
   document.querySelectorAll('#shares button').forEach(b => b.classList.toggle('on', +b.dataset.share === s));
 }
 
+const SPEEDS = [1, 2, 4, 8, 16];
 function setSpeed(s) {
   speed = s;
   document.querySelectorAll('#speeds button').forEach(b => b.classList.toggle('on', +b.dataset.speed === s));
+  el('speedBtn').textContent = `${s}x`;
 }
 
 function setPaused(on) {
@@ -306,11 +308,20 @@ el('build').innerHTML = BUILD_KINDS.map(k =>
 
 document.querySelectorAll('[data-icon]').forEach(n => { n.innerHTML = buildIconSvg(n.dataset.icon, 24); }); // the help screen's icons
 
+// Phone layout: the build bar folds into one Build button on a short landscape screen (see updatePhone).
+function closeBuildFold() { el('build').classList.remove('open'); el('buildToggle').classList.remove('on'); }
+el('buildToggle').addEventListener('click', () => {
+  const open = el('build').classList.toggle('open');
+  el('buildToggle').classList.toggle('on', open);
+  if (open) { el('hud').classList.remove('open'); el('board').classList.remove('show'); el('relBtn').classList.remove('on'); }
+});
+
 // Arms a building kind (null or the same kind again disarms). Not while placing starts.
 function setArmed(kind) {
   if (kind && (mode !== 'game' || ended || !game.rules.buildings)) kind = null;
   if (kind && game.phase === 'start') { showMsg('Wait for the start to end.', 2); kind = null; }
   armed = kind === armed ? null : kind;
+  closeBuildFold();
   document.querySelectorAll('#build button').forEach(b => b.classList.toggle('on', b.dataset.kind === armed));
 }
 
@@ -489,6 +500,8 @@ el('mapGrid').addEventListener('click', e => {
 el('build').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setArmed(b.dataset.kind); });
 el('shares').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setShare(+b.dataset.share); });
 el('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
+el('speedBtn').addEventListener('click', () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]));
+el('hud').addEventListener('click', () => { if (document.body.classList.contains('phone')) el('hud').classList.toggle('open'); });
 el('play').addEventListener('click', startMatch);
 el('tutBtn').addEventListener('click', startTutorial);
 el('coachSkip').addEventListener('click', finishTutorial);
@@ -529,7 +542,21 @@ el('again').addEventListener('click', startMatch);
 el('toMenu').addEventListener('click', toMenu);
 // Keep playing (or watching): the match runs on with no clock and no 80% rule until one player is left.
 el('watch').addEventListener('click', () => { showScreen(null); ended = false; game.freeplay = true; watching = !game.human.alive; });
-window.addEventListener('resize', () => renderer.resize());
+// Phone flag: a narrow screen, or a touch screen that is short (a phone on its side). Sets body classes
+// phone, touch (coarse pointer), portrait / landscape, and fold (landscape under 576 px: builds fold into one button).
+function updatePhone() {
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const phone = innerWidth <= 700 || (coarse && innerHeight <= 500);
+  const portrait = innerHeight > innerWidth, c = document.body.classList;
+  c.toggle('phone', phone); c.toggle('touch', coarse);
+  c.toggle('portrait', portrait); c.toggle('landscape', !portrait);
+  c.toggle('fold', phone && !portrait && innerWidth < 576);
+  if (!c.contains('fold')) closeBuildFold();
+  if (!phone) el('hud').classList.remove('open');
+}
+updatePhone();
+window.addEventListener('resize', () => { updatePhone(); renderer.resize(); });
+window.addEventListener('orientationchange', () => { updatePhone(); renderer.resize(); });
 
 // ---- HUD and end screen ----
 
@@ -569,12 +596,14 @@ function updateHud() {
   el('density').textContent = (me.troops / Math.max(1, me.tiles)).toFixed(1);
   document.querySelectorAll('#shares b').forEach((b, k) => { const t = fmt(me.troops * SHARES[k]); if (b.textContent !== t) b.textContent = t; });
   const name = id => (id === NEUTRAL ? 'Open land' : game.players[id].name);
-  el('attacks').innerHTML =
-    game.attacks.filter(a => a.target === me.id).map(a => `<div class="in">Defending vs ${name(a.attacker)}: ${fmt(a.troops)}</div>`).join('') +
-    game.boats.filter(b => b.target === me.id).map(b => `<div class="in">${name(b.owner)} boat incoming: ${fmt(b.troops)}</div>`).join('') +
-    game.attacks.filter(a => a.attacker === me.id).map(a => `<div class="out">Attacking ${name(a.target)}: ${fmt(a.troops)}</div>`).join('') +
-    game.boats.filter(b => b.owner === me.id).map(b => `<div class="out">Boat to ${name(b.target)}: ${fmt(b.troops)}</div>`).join('');
-  el('feed').innerHTML = game.feed.filter(f => game.time - f.time < 8).map(f =>
+  const phoneUi = document.body.classList.contains('phone');
+  const atkLines = [
+    ...game.attacks.filter(a => a.target === me.id).map(a => `<div class="in">Defending vs ${name(a.attacker)}: ${fmt(a.troops)}</div>`),
+    ...game.boats.filter(b => b.target === me.id).map(b => `<div class="in">${name(b.owner)} boat incoming: ${fmt(b.troops)}</div>`),
+    ...game.attacks.filter(a => a.attacker === me.id).map(a => `<div class="out">Attacking ${name(a.target)}: ${fmt(a.troops)}</div>`),
+    ...game.boats.filter(b => b.owner === me.id).map(b => `<div class="out">Boat to ${name(b.target)}: ${fmt(b.troops)}</div>`)];
+  el('attacks').innerHTML = atkLines.slice(0, phoneUi ? 2 : atkLines.length).join('');
+  el('feed').innerHTML = game.feed.filter(f => game.time - f.time < 8).slice(phoneUi ? -2 : 0).map(f =>
     `<div style="opacity:${Math.min(1, (8 - (game.time - f.time)) / 2).toFixed(2)}"><b>${f.victim}</b> was taken out${f.killer ? ` by ${f.killer}` : ''}</div>`).join('');
   // Top 8 by land with their rank; the human's own row is added below when outside the top 8.
   const alive = game.players.filter(p => p.alive && p.spawned).sort((a, b) => b.tiles - a.tiles);

@@ -182,7 +182,7 @@ class Renderer {
   // Everything the buildings add to the map: ore gems, siege rings, icons with build rings, port ships, splashes.
   // Building marker size in canvas pixels: readable at every zoom, never bigger than ~30 px.
   iconSize() {
-    const small = this.canvas.clientWidth < 700 ? 11 : 16; // phones: a small map, so smaller markers
+    const small = document.body.classList.contains('phone') ? 11 : 16; // phones: a small map, so smaller markers
     return Math.max(small * this.dpr, Math.min(30 * this.dpr, this.view.scale * 1.2));
   }
 
