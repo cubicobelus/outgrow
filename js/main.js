@@ -27,6 +27,10 @@ const store = {
 let tutorial = null; // while the tutorial runs: { step, t, size, rivalTiles }
 let game, renderer, mode = 'menu', share = 0.4, speed = 1, paused = false, acc = 0, last = 0;
 let armed = null; // the building kind picked in the build bar, waiting for a map click
+// Touch: ghost is the tile of the placement ghost (-1: none yet; touch placing takes a tap, then Place);
+// touchTip is the tile a long press (or a leaderboard row tap) is showing a tip for, until the next touch.
+let ghost = -1, touchTip = null, lastTouch = -1e9, bannerMsg = '';
+const recentTouch = () => performance.now() - lastTouch < 900; // browsers send emulated mouse events after a touch
 let msgTimer = 0, ended = false, watching = false, howFrom = 'menu';
 let warned = new Set(); // attacks and boats on the human already announced
 let lastPhase = null; // the phase seen last frame, to catch the start window ending
@@ -309,7 +313,7 @@ function renderSetup() {
 
 const BUILD_KEYS = { c: 'city', f: 'fort', m: 'mine', p: 'port', s: 'siege', b: 'barracks' };
 el('build').innerHTML = BUILD_KINDS.map(k =>
-  `<button data-kind="${k}" title="${BUILD_NAMES[k]} (${k[0].toUpperCase()})">${buildIconSvg(k, 22)}<span class="t"><span class="nm">${BUILD_NAMES[k]}</span><span class="pr"></span></span></button>`).join('');
+  `<button data-kind="${k}" title="${BUILD_NAMES[k]} (${k[0].toUpperCase()})">${buildIconSvg(k, 22)}<span class="t"><span class="nm">${BUILD_NAMES[k]}</span><span class="pr"></span></span><span class="rd"></span></button>`).join('');
 
 document.querySelectorAll('[data-icon]').forEach(n => { n.innerHTML = buildIconSvg(n.dataset.icon, 24); }); // the help screen's icons
 
@@ -326,6 +330,9 @@ function setArmed(kind) {
   if (kind && (mode !== 'game' || ended || !game.rules.buildings)) kind = null;
   if (kind && game.phase === 'start') { showMsg('Wait for the start to end.', 2); kind = null; }
   armed = kind === armed ? null : kind;
+  ghost = -1;
+  if (!armed && bannerMsg && el('msg').textContent === bannerMsg) showMsg('', 0);
+  bannerMsg = '';
   closeBuildFold();
   document.querySelectorAll('#build button').forEach(b => b.classList.toggle('on', b.dataset.kind === armed));
 }
@@ -403,7 +410,10 @@ function clickTile(clientX, clientY, touch) {
   if (paused && (!armed || !el('pause').hidden)) return; // while paused only a build can be placed
   let i = renderer.tileAt(clientX, clientY);
   const me = game.human;
-  if (armed) { if (i >= 0 && me.alive) buildAt(snapTile(armed, i)); return; }
+  if (armed) {
+    if (i >= 0 && me.alive) { if (touch) ghost = snapTile(armed, i); else buildAt(snapTile(armed, i)); }
+    return;
+  }
   if (touch && (i < 0 || !tapActs(i)) && !(i >= 0 && game.phase === 'play' && game.isLand(i))) {
     const a = assistTile(clientX, clientY);
     if (a >= 0) i = a;
@@ -434,12 +444,30 @@ function clickTile(clientX, clientY, touch) {
 }
 
 // Pointer input: a tap or click acts on a tile, a drag pans, two fingers pinch to zoom.
+// Touch gestures (one finger): a tap lifts within 450 ms and moves under 6 px; a long press holds 450 ms
+// under 6 px and shows the tip with the finger still down; moving 6 px pans; a second finger pinches.
 const pointers = new Map();
-let dragged = false, pinchDist = 0;
+let dragged = false, pinchDist = 0, pressTimer = 0, touchOnRow = false;
+const LONG_PRESS_MS = 450;
 canvas.addEventListener('pointerdown', e => {
+  if (touchOnRow) return; // that touch was a leaderboard row tap
   canvas.setPointerCapture(e.pointerId);
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
-  if (pointers.size === 1) dragged = false;
+  const touch = e.pointerType === 'touch', pt = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, touch, hadTip: false, long: false };
+  if (touch) {
+    pt.hadTip = !el('tip').hidden || touchTip !== null || rowTip >= 0;
+    touchTip = null; rowTip = -1; // any touch hides the tip first
+  }
+  pointers.set(e.pointerId, pt);
+  clearTimeout(pressTimer);
+  if (pointers.size === 1) {
+    dragged = false;
+    if (touch && mode === 'game') pressTimer = setTimeout(() => {
+      if (pointers.size !== 1 || dragged || !pointers.has(e.pointerId) || mode !== 'game') return;
+      pt.long = true;
+      const i = renderer.tileAt(pt.x, pt.y);
+      touchTip = i >= 0 ? { x: pt.x, y: pt.y, tile: i } : null;
+    }, LONG_PRESS_MS);
+  }
   if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); dragged = true; }
 });
 canvas.addEventListener('pointermove', e => {
@@ -454,14 +482,19 @@ canvas.addEventListener('pointermove', e => {
     pinchDist = d;
     return;
   }
-  if (!dragged && Math.hypot(e.clientX - pt.x0, e.clientY - pt.y0) > 6) dragged = true;
+  if (!dragged && Math.hypot(e.clientX - pt.x0, e.clientY - pt.y0) >= 6) dragged = true;
   if (dragged) renderer.panBy(dx, dy);
 });
 const pointerEnd = e => {
   if (!pointers.has(e.pointerId)) return;
+  const pt = pointers.get(e.pointerId);
   pointers.delete(e.pointerId);
-  if (pointers.size === 0 && !dragged && e.type === 'pointerup' && e.button === 2 && armed) setArmed(null);
-  else if (pointers.size === 0 && !dragged && e.type === 'pointerup') clickTile(e.clientX, e.clientY, e.pointerType === 'touch');
+  clearTimeout(pressTimer);
+  if (pt.touch) lastTouch = performance.now();
+  if (pointers.size === 0 && !dragged && e.type === 'pointerup' && !(pt.touch && (pt.long || pt.hadTip))) {
+    if (e.button === 2 && armed) setArmed(null);
+    else clickTile(e.clientX, e.clientY, pt.touch);
+  }
   if (pointers.size < 2) pinchDist = 0;
 };
 canvas.addEventListener('pointerup', pointerEnd);
@@ -489,7 +522,8 @@ el('zoomFit').addEventListener('click', () => renderer.fitAll());
 let mouse = { x: 0, y: 0, tile: -1 };
 canvas.addEventListener('mouseleave', () => { mouse.tile = -1; });
 canvas.addEventListener('mousemove', e => {
-  if (mode !== 'game') return;
+  if (mode !== 'game' || recentTouch()) return; // touch input ignores the browser's emulated mouse events
+  ghost = -1; // a real mouse takes over from a touch ghost
   const i = renderer.tileAt(e.clientX, e.clientY);
   mouse = { x: e.clientX, y: e.clientY, tile: i };
   if (i < 0) { el('hover').textContent = ''; return; }
@@ -539,7 +573,19 @@ el('mapGrid').addEventListener('click', e => {
   if (!b) return;
   setup.map = b.dataset.map; setup.count = defaultBots(setup.map); renderSetup(); toMenu();
 });
-el('build').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setArmed(b.dataset.kind); });
+el('build').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  setArmed(b.dataset.kind);
+  if (armed && recentTouch() && el('msg').hidden !== undefined) {
+    const n = BUILD_NAMES[armed];
+    bannerMsg = `Tap the map to place ${n}. Tap ${n} again to cancel.`;
+    showMsg(bannerMsg, 6);
+  }
+});
+// Touch placing: the place bar under the ghost's tap. Place builds it; Cancel (or the armed button again) drops it.
+el('placeOk').addEventListener('click', () => { if (armed && ghost >= 0) buildAt(ghost); });
+el('placeCancel').addEventListener('click', () => setArmed(null));
 el('shares').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setShare(+b.dataset.share); });
 el('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
 el('speedBtn').addEventListener('click', () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]));
@@ -566,9 +612,29 @@ el('relBtn').addEventListener('click', () => el('relBtn').classList.toggle('on',
 let rowTip = -1, rowX = 0, rowY = 0;
 // The board lets clicks through to the map (panels never block it), so the row under the pointer is found
 // by position rather than by pointer events on the rows.
+const rowAt = (x, y) => {
+  let found = -1;
+  for (const r of el('board').querySelectorAll('tr[data-p]')) {
+    const b = r.getBoundingClientRect();
+    if (b.width > 0 && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) found = +r.dataset.p;
+  }
+  return found;
+};
+// Touch: any touch hides the tip; a tap on a leaderboard row shows that player's tip until the next touch.
+window.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') return;
+  lastTouch = performance.now();
+  mouse.tile = -1; el('hover').textContent = '';
+  touchOnRow = false;
+  if (mode !== 'game') return;
+  const p = rowAt(e.clientX, e.clientY);
+  if (p >= 0 && !document.body.classList.contains('in-menu')) { touchOnRow = true; rowTip = p; rowX = e.clientX; rowY = e.clientY; touchTip = null; }
+}, true);
+window.addEventListener('pointerup', e => { if (e.pointerType === 'touch') { lastTouch = performance.now(); touchOnRow = false; } }, true);
+window.addEventListener('pointercancel', e => { if (e.pointerType === 'touch') touchOnRow = false; }, true);
 window.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') { lastTouch = performance.now(); return; }
   rowTip = -1;
-  if (e.pointerType === 'touch') return;
   for (const r of el('board').querySelectorAll('tr[data-p]')) {
     const b = r.getBoundingClientRect(), on = e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
     r.classList.toggle('hov', on);
@@ -645,10 +711,12 @@ function updateHud() {
       // Gold fill: how close the gold is to the price (none once affordable).
       const frac = me.gold < price ? Math.max(0, me.gold / price) : 1, fs = `${(frac * 100).toFixed(1)}%`;
       if (b.style.getPropertyValue('--fill') !== fs) b.style.setProperty('--fill', fs);
-      let ready = 'ready';
-      if (me.gold < price) { const rate = me.goldRate; ready = rate > 0 ? `ready in ${Math.ceil((price - me.gold) / rate)} s` : 'never'; }
+      let ready = 'ready', mark = '';
+      if (me.gold < price) { const rate = me.goldRate; ready = rate > 0 ? `ready in ${Math.ceil((price - me.gold) / rate)} s` : 'never'; mark = rate > 0 ? `${Math.ceil((price - me.gold) / rate)}s` : '-'; }
       const ttl = `${BUILD_NAMES[b.dataset.kind]} (${b.dataset.kind[0].toUpperCase()}), ${fmt(price)} gold: ${ready}`;
       if (b.title !== ttl) b.title = ttl;
+      const rd = b.querySelector('.rd');
+      if (rd.textContent !== mark) rd.textContent = mark;
     });
   }
   el('growth').textContent = `+${fmt(growthPerSec(me.troops, cap))}/s`;
@@ -751,19 +819,29 @@ function relRow(q) {
 }
 
 function updateMapTip(tip) {
-  const o = mouse.tile >= 0 ? game.owner[mouse.tile] : NEUTRAL, bld = mode === 'game' ? buildingNear(mouse.tile) : null;
+  const m = touchTip || mouse; // a long press shows its tip like a hover does
+  const o = m.tile >= 0 ? game.owner[m.tile] : NEUTRAL, bld = mode === 'game' ? buildingNear(m.tile) : null;
   if (bld) {
     tip.innerHTML = buildingTip(bld);
     tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight;
-    tip.style.left = Math.min(innerWidth - w - 8, mouse.x + 16) + 'px';
-    tip.style.top = Math.min(innerHeight - h - 8, mouse.y + 16) + 'px';
+    tip.style.left = Math.min(innerWidth - w - 8, m.x + 16) + 'px';
+    tip.style.top = touchTip ? Math.max(8, m.y - h - 28) + 'px' : Math.min(innerHeight - h - 8, m.y + 16) + 'px'; // a finger covers what is below it
     return;
   }
-  if (mode !== 'game' || o === NEUTRAL || !game.players[o].alive) { tip.hidden = true; return; }
+  if (mode !== 'game' || o === NEUTRAL || !game.players[o].alive) {
+    if (touchTip && mode === 'game' && m.tile >= 0) { // no mouse line for the terrain on touch, so the tip says it
+      tip.innerHTML = `<b>${TERRAIN[game.map.terrain[m.tile]].name}</b>`;
+      tip.hidden = false;
+      const h = tip.offsetHeight;
+      tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, m.x + 16) + 'px';
+      tip.style.top = Math.max(8, m.y - h - 28) + 'px';
+    } else tip.hidden = true;
+    return;
+  }
   const q = game.players[o], cap = game.capOf(q);
   const row = (k, v) => `<div class="r"><span>${k}</span><span>${v}</span></div>`;
-  tip.innerHTML = `<b>${q.name}</b>` + (q.isBot ? ` <span style="color:var(--dim)">${LEVELS.find(l => l[0] === q.botType)[1]}</span>` : '') +
+  tip.innerHTML = `<b>${q.name}</b>` + (touchTip ? ` <span style="color:var(--dim)">${TERRAIN[game.map.terrain[m.tile]].name}</span>` : '') + (q.isBot ? ` <span style="color:var(--dim)">${LEVELS.find(l => l[0] === q.botType)[1]}</span>` : '') +
     row('Troops', `${fmt(q.troops)} / ${fmt(cap)}`) +
     row('Growth', `+${fmt(growthPerSec(q.troops, cap))}/s`) +
     row('Land', `${q.tiles} (${(q.tiles / game.landTiles * 100).toFixed(1)}%)`) +
@@ -771,8 +849,8 @@ function updateMapTip(tip) {
     row('Fronts', `${game.frontCount(q.id)} / ${game.rules.maxFronts}`) + relRow(q);
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
-  tip.style.left = Math.min(innerWidth - w - 8, mouse.x + 16) + 'px';
-  tip.style.top = Math.min(innerHeight - h - 8, mouse.y + 16) + 'px';
+  tip.style.left = Math.min(innerWidth - w - 8, m.x + 16) + 'px';
+  tip.style.top = touchTip ? Math.max(8, m.y - h - 28) + 'px' : Math.min(innerHeight - h - 8, m.y + 16) + 'px'; // a finger covers what is below it
 }
 
 // Rank among everyone: the living by land, then the fallen in reverse order of elimination.
@@ -938,8 +1016,18 @@ function frame(now) {
     lastPhase = game.phase;
   }
   renderer.armed = mode === 'game' ? armed : null;
-  renderer.hoverTile = armed && mode === 'game' && mouse.tile >= 0 ? snapTile(armed, mouse.tile) : mouse.tile;
-  renderer.hoverBld = mode === 'game' && inGame ? buildingNear(mouse.tile) : null;
+  if (mode !== 'game' || !inGame || !armed) ghost = -1;
+  if (mode !== 'game' || !inGame) touchTip = null;
+  const ht = touchTip ? touchTip.tile : mouse.tile; // the tile under the mouse or a long press
+  renderer.hoverTile = ghost >= 0 ? ghost : armed && mode === 'game' ? (mouse.tile >= 0 ? snapTile(armed, mouse.tile) : -1) : ht;
+  renderer.hoverBld = mode === 'game' && inGame ? buildingNear(ht) : null;
+  const placing = armed !== null && ghost >= 0 && mode === 'game' && inGame;
+  document.body.classList.toggle('placing', placing);
+  el('placeBar').hidden = !placing;
+  if (placing) {
+    const t = `Place ${BUILD_NAMES[armed]} ${fmt(game.price(game.human, armed))}`;
+    if (el('placeOk').textContent !== t) el('placeOk').textContent = t;
+  }
   renderer.draw(dt);
   if (inGame) {
     updateHud(); updateTip();

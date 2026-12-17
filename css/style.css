@@ -73,10 +73,12 @@ body.in-menu #zoomctl { display: none; }
 
 /* Build bar: right of the share bar on wide screens, above it on narrower ones. */
 #build { bottom: 10px; right: 10px; display: flex; gap: 4px; padding: 6px; }
-#build button { display: flex; align-items: center; gap: 6px; padding: 4px 8px; line-height: 1.15; text-align: left; }
+#build button { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 8px; line-height: 1.15; text-align: left; }
 #build button .t { display: flex; flex-direction: column; }
 #build button .nm { font-size: 12px; }
 #build button .pr { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--gold); font-weight: 700; }
+#build button .rd { position: absolute; top: -7px; right: 3px; padding: 0 4px; border-radius: 6px; background: rgb(14, 21, 33); border: 1px solid rgba(255, 255, 255, 0.14); font-size: 10px; line-height: 1.2; z-index: 1; color: var(--dim); font-variant-numeric: tabular-nums; pointer-events: none; }
+#build button .rd:empty { display: none; }
 #build button.on .pr { color: #141414; }
 #build button.poor { opacity: 0.8; background-image: linear-gradient(to right, rgba(224, 171, 52, 0.34) var(--fill, 0%), transparent var(--fill, 0%)); }
 
@@ -84,6 +86,15 @@ body.in-menu #zoomctl { display: none; }
 .bi { display: block; flex: none; }
 @media (max-width: 1359px) and (min-width: 701px) { #build { right: 50%; transform: translateX(50%); bottom: 64px; } }
 
+/* Touch placing: Place / Cancel just above the bottom rows. */
+#placeBar { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: 64px; display: flex; gap: 8px; padding: 6px; white-space: nowrap; }
+#placeBar[hidden] { display: none; }
+#placeBar button { min-width: 44px; min-height: 44px; padding: 0 16px; margin: 0; font-size: 14px; }
+@media (max-width: 1359px) and (min-width: 701px) { #placeBar { bottom: 124px; } }
+body.phone #placeBar { bottom: 60px; }
+body.phone.portrait #placeBar { bottom: 114px; left: 10px; right: 10px; transform: none; }
+body.phone.portrait #placeBar button { flex: 1; }
+body.placing #board.show, body.placing #coach { display: none; }
 #msg, #paused, #start { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(14, 21, 33, 0.92); padding: 8px 14px; border-radius: 6px; pointer-events: none; z-index: 5; }
 #msg, #paused { top: 56px; }
 #start { font-weight: 600; color: var(--gold); }
