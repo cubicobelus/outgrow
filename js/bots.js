@@ -21,6 +21,7 @@
 //   idle:       chance to skip a decision
 //   pick:       'weakest' (fewest troops per tile) or 'random' neighbour
 //   blunder:    Easy only: chance a decision is a plainly bad move (see blunder())
+//   focus:      team games: weight of teammates' attacks on a target (see the Hard and Expert list below); Easy 0, Medium 0.5
 //
 // Hard and Expert are patient: grab open land fast without looking cheap, only attack a player
 // when it stays safe, and punish neighbours that empty themselves. Expert's numbers were tuned
@@ -56,17 +57,18 @@
 //   buildSiege:  (buildings) build a Siege camp while attacking a fortified or denser player
 //   cityFirst:   (buildings) with fewer cities than this, a City comes before forts and siege camps (3: +7 wins per 160 games, sims 2026-11-23)
 //   barracksPer: (buildings) Barracks wanted per City (at least one); Medium uses 1
-const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25, fortAt: 0.8, buildSiege: true, cityFirst: 3, barracksPer: 1 };
-const HARD =   { think: 1, openTrigger: 0.52, openShare: 0.25, openGuard: 0.35, safety: 0.7, minGain: 10, snipe: 1, lean: 0.2, delay: [0, 3], chip: false, reach: 0, exact: false, noise: 0.5, crowd: 0.7, rival: 0, cleanup: 0.02, attackBias: 0, fronts: 3, grudge: 0.6, capAt: 0.88, reserve: 0.35, patience: 0, chipFrom: 0, minX: 0, horizon: 0, netMin: 0.5, luckTop: 0, barracksPer: 1 };
+//   focus:       (team games, every level but Easy, which has 0) each target's score is multiplied by 1 + focus x the number of teammate attacks and boats already aimed at it; rules.noTeamPlay (team numbers) switches focus and sends off for those teams
+const EXPERT = { think: 0.15, openTrigger: 0.38, openShare: 0.35, openGuard: 0.5, safety: 0.65, minGain: 30, snipe: 1.5, lean: 0.05, delay: [0, 0.6], chip: true, reach: 10, exact: true, noise: 0, crowd: 0.5, rival: 0.8, cleanup: 0.04, attackBias: 0.5, fronts: 4, grudge: 0.1, capAt: 0.88, reserve: 0.3, patience: 2, chipFrom: 0.5, minX: 0.3, horizon: 25, netMin: 0.5, luckTop: 0.15, crowdK: 0.25, fortAt: 0.8, buildSiege: true, cityFirst: 3, barracksPer: 1, focus: 1 };
+const HARD =   { think: 1, openTrigger: 0.52, openShare: 0.25, openGuard: 0.35, safety: 0.7, minGain: 10, snipe: 1, lean: 0.2, delay: [0, 3], chip: false, reach: 0, exact: false, noise: 0.5, crowd: 0.7, rival: 0, cleanup: 0.02, attackBias: 0, fronts: 3, grudge: 0.6, capAt: 0.88, reserve: 0.35, patience: 0, chipFrom: 0, minX: 0, horizon: 0, netMin: 0.5, luckTop: 0, barracksPer: 1, focus: 1 };
 
 // Seconds between building checks per level.
 const BUILD_EVERY = { easy: 10, medium: 5, hard: 2, expert: 2 };
 
 const BOT_TYPES = {
   easy:   { label: 'Easy',   chaos: true, delay: [0, 5], think: [1.8, 4],   trigger: [0.35, 0.85], share: [0.15, 0.4], earlyShare: [0.45, 0.85], earlyTime: 60,
-            war: [0.85, 1],    warShare: [0.15, 0.35], odds: 0, aggression: [0, 0.03], idle: 0.6, hit: 0.08, hitShare: [0.1, 0.5], pick: 'random', blunder: 0.3 },
+            war: [0.85, 1],    warShare: [0.15, 0.35], odds: 0, aggression: [0, 0.03], idle: 0.6, hit: 0.08, hitShare: [0.1, 0.5], pick: 'random', blunder: 0.3, focus: 0 },
   medium: { label: 'Medium', delay: [0, 4], think: [0.4, 1],   trigger: [0.4, 0.7],   share: [0.25, 0.45], earlyShare: [0.5, 0.8], earlyTime: 45,
-            war: [0.5, 0.7],   warShare: [0.4, 0.6],   odds: [1.2, 1.6], aggression: [0, 0.08], idle: 0.05, fronts: [1, 2.99], pick: 'weakest' },
+            war: [0.5, 0.7],   warShare: [0.4, 0.6],   odds: [1.2, 1.6], aggression: [0, 0.08], idle: 0.05, fronts: [1, 2.99], pick: 'weakest', focus: 0.5 },
   hard:   { label: 'Hard',   patient: HARD },
   expert: { label: 'Expert', patient: EXPERT },
 };
@@ -120,6 +122,7 @@ function sinceHit(game, p, q, cap) {
 }
 // Weight for choosing q as a player to open on (1 with Diplomacy off).
 function regard(game, p, q, cap) {
+  if (game.teamsOn) return focusMul(game, p, q);
   if (!game.rules.relations) return 1;
   const since = sinceHit(game, p, q, cap);
   if (since < RETAL.memory) return since < 45 ? 10 : 5;
@@ -150,9 +153,27 @@ function neighbourIds(game, p) {
   const ids = new Set();
   for (const b of p.border) for (const j of game.neighbors(b)) {
     const o = game.owner[j];
-    if (o !== NEUTRAL && o !== p.id) ids.add(o);
+    if (o !== NEUTRAL && o !== p.id && isFoe(game, p.id, o)) ids.add(o);
   }
   return [...ids].map(id => game.players[id]);
+}
+
+// ---- Team games (P30.6 to P30.9). Everything here runs only with game.teamsOn; free-for-all never gets in. ----
+// Whether player b (an id) is an enemy of player a (an id): always in free-for-all, never a teammate.
+function isFoe(game, a, b) { return !game.teamsOn || !game.ally(a, b); }
+// Whether p plays as a team: team games only, and not a team listed in rules.noTeamPlay (a test switch).
+function teamPlay(game, p) { return game.teamsOn && !(game.rules.noTeamPlay && game.rules.noTeamPlay.includes(p.team)); }
+// Teammates' attacks and boats aimed at q (not counting p's own).
+function teamAimed(game, p, q) {
+  let k = 0;
+  for (const a of game.attacks) if (a.target === q.id && a.attacker !== p.id && game.ally(a.attacker, p.id)) k++;
+  for (const b of game.boats) if (b.target === q.id && b.owner !== p.id && game.ally(b.owner, p.id)) k++;
+  return k;
+}
+// Score multiplier for hitting the enemy q that teammates are already hitting: 1 + focus x k.
+function focusMul(game, p, q) {
+  const T = BOT_TYPES[p.botType], f = T && (T.patient || T).focus;
+  return f && teamPlay(game, p) ? 1 + f * teamAimed(game, p, q) : 1;
 }
 
 // Expected troops per tile when p attacks q.
@@ -200,7 +221,7 @@ function tryBoat(game, p, share, war) {
   p.nextBoat = game.time + 2 + game.rand() * 5;
   if (game.neutralLeft() > 0 && !(game.boats.some(b => b.target === NEUTRAL) && game.rand() < 0.7) && game.sendBoat(p, NEUTRAL, null, p.troops * share, -1, avoid(p))) return true;
   if (!war) return false;
-  const others = game.players.filter(q => q.alive && q.spawned && q !== p && !spares(game, p, q) && reason(game, p, q, game.capOf(p))).sort((a, b) => a.troops - b.troops);
+  const others = game.players.filter(q => q.alive && q.spawned && q !== p && isFoe(game, p.id, q.id) && !spares(game, p, q) && reason(game, p, q, game.capOf(p))).sort((a, b) => a.troops - b.troops);
   return others.some(q => !(game.boats.some(b => b.target === q.id) && game.rand() < 0.6) && game.sendBoat(p, q.id, null, p.troops * war, -1, avoid(p)));
 }
 
@@ -248,7 +269,7 @@ function clearance(game, p, tile, maxR, enemyOnly) {
   const foreign = (xx, yy) => {
     if (xx < 0 || yy < 0 || xx >= w || yy >= h) return false;
     const o = game.owner[yy * w + xx];
-    return o !== p.id && (!enemyOnly || o !== NEUTRAL);
+    return o !== p.id && (!enemyOnly || o !== NEUTRAL && isFoe(game, p.id, o));
   };
   for (let r = 1; r <= maxR; r++) {
     for (let d = -r; d <= r; d++) {
@@ -265,7 +286,7 @@ function borderCache(game, p) {
   const list = [], face = new Map();
   for (const b of p.border) {
     list.push(b);
-    for (const j of game.neighbors(b)) { const o = game.owner[j]; if (o !== NEUTRAL && o !== p.id) { face.set(b, o); break; } }
+    for (const j of game.neighbors(b)) { const o = game.owner[j]; if (o !== NEUTRAL && o !== p.id && isFoe(game, p.id, o)) { face.set(b, o); break; } }
   }
   return (p._bc = { t: game.time, list, face });
 }
@@ -296,7 +317,7 @@ function capitalFortSpots(game, p, cap) {
   let ex = -1, ey = -1, bd = Infinity;
   for (let y = Math.max(0, cap.y - R); y <= Math.min(game.h - 1, cap.y + R); y++) for (let x = Math.max(0, cap.x - R); x <= Math.min(w - 1, cap.x + R); x++) {
     const o = game.owner[y * w + x], d = (x - cap.x) ** 2 + (y - cap.y) ** 2;
-    if (o !== NEUTRAL && o !== p.id && d <= R * R && d < bd) { bd = d; ex = x; ey = y; }
+    if (o !== NEUTRAL && o !== p.id && d <= R * R && d < bd && isFoe(game, p.id, o)) { bd = d; ex = x; ey = y; }
   }
   if (ex < 0) return [];
   const out = [];
@@ -317,7 +338,7 @@ function botBuild(game, p) {
   if (!R.buildings || !p.alive || !p.spawned || p.tiles < 1 || game.phase === 'start') return;
   const expert = level === 'expert', hard = level === 'hard', easy = level === 'easy';
   // Remember when an enemy boat last headed for us.
-  if (hard || expert) for (const b of game.boats) if (b.target === p.id && b.owner !== p.id) p.boatAt = game.time;
+  if (hard || expert) for (const b of game.boats) if (b.target === p.id && b.owner !== p.id && isFoe(game, p.id, b.owner)) p.boatAt = game.time;
   let cities = 0, ports = 0, barracks = 0, siege = false;
   const barracksPer = expert ? EXPERT.barracksPer : hard ? HARD.barracksPer : 1;
   for (const b of game.buildings) if (b.owner === p.id) {
@@ -408,9 +429,59 @@ function botBuild(game, p) {
   if (afford('city')) tryOn('city', sampleTiles(game, p, 16, 2, 10).filter(t => clearance(game, p, t, 6, true) > 6));
 }
 
+// Troop sends to teammates (P30.9), checked about once a second on a bot's think. Easy never sends; Medium only
+// feeds the front; Hard and Expert also rescue. The human is a teammate like any other (and never sends by itself).
+//   every: seconds between checks; full: feed once troops reach this share of the cap; share: most of its troops a
+//   send takes; keep: a rescue must leave this share of the cap; recent: no send to someone who sent to us this lately
+const SEND = { every: 1, full: 0.9, share: 0.5, keep: 0.4, recent: 10 };
+const SEND_LEVEL = { easy: 0, medium: 1, hard: 2, expert: 2 };
+
+function botSend(game, p) {
+  const lvl = SEND_LEVEL[p.botType];
+  if (!lvl || !teamPlay(game, p) || game.phase !== 'play' || game.time < (p.nextSend || 0)) return;
+  p.nextSend = game.time + SEND.every;
+  if (!p.alive || !p.spawned || p.troops < 1) return;
+  const cap = game.capOf(p), touch = game.borderOwners(p);
+  const mates = game.players.filter(q => q !== p && q.alive && q.spawned && game.ally(p.id, q.id));
+  const fresh = q => !(p.gotFrom && game.time - (p.gotFrom[q.id] === undefined ? -Infinity : p.gotFrom[q.id]) < SEND.recent);
+  const next = mates.filter(q => touch.has(q.id) && fresh(q));
+  if (!next.length) return;
+  // Rescue: the touching teammate with the biggest hole between the enemy troops coming at it and its own.
+  if (lvl >= 2) {
+    let best = null;
+    for (const q of next) {
+      let inc = 0;
+      for (const a of game.attacks) if (a.target === q.id && isFoe(game, q.id, a.attacker)) inc += a.troops;
+      for (const b of game.boats) if (b.target === q.id && isFoe(game, q.id, b.owner)) inc += b.troops;
+      if (inc - q.troops > 0 && (!best || inc - q.troops > best.gap)) best = { q, gap: inc - q.troops };
+    }
+    if (best) {
+      const send = Math.min(best.gap, SEND.share * p.troops, game.capOf(best.q) - best.q.troops);
+      if (send >= 1 && p.troops - send >= SEND.keep * cap && game.sendTroops(p, best.q, send)) return;
+    }
+  }
+  // Feed the front: walled in (no enemy neighbour, no open land) and nearly full.
+  if (p.troops < SEND.full * cap || game.touches(p.id, NEUTRAL) || neighbourIds(game, p).length) return;
+  const bo = new Map(), owners = q => bo.get(q.id) || (bo.set(q.id, game.borderOwners(q)), bo.get(q.id));
+  const dist = new Map(), queue = [];
+  for (const q of mates) if ([...owners(q)].some(o => isFoe(game, q.id, o))) { dist.set(q.id, 0); queue.push(q); }
+  for (let i = 0; i < queue.length; i++) {
+    for (const r of mates) if (!dist.has(r.id) && owners(queue[i]).has(r.id)) { dist.set(r.id, dist.get(queue[i].id) + 1); queue.push(r); }
+  }
+  const send = SEND.share * p.troops;
+  let best = null;
+  for (const q of next) {
+    const d = dist.get(q.id), room = game.capOf(q) - q.troops;
+    if (d === undefined || room < 0.2 * send) continue;
+    if (!best || d < best.d || d === best.d && room > best.room) best = { q, d, room };
+  }
+  if (best) game.sendTroops(p, best.q, send);
+}
+
 function botThink(game, p) {
   if (game.time >= (p.nextBuild || 0)) botBuild(game, p);
   if (game.time < p.nextThink) return;
+  if (game.teamsOn) botSend(game, p);
   const T = BOT_TYPES[p.botType];
   if (T.patient) return patientThink(game, p, T.patient);
   const P = personality(game, p, T);
@@ -438,6 +509,11 @@ function botThink(game, p) {
       const av = avenger(game, p, near, cap);
       if (av) target = av;
       else if (!reason(game, p, target, cap)) target = null;
+    }
+    // Team games: a neighbour that teammates are already hitting scores x(1 + focus x k), on top of the weakest-first pick.
+    if (game.teamsOn && near.some(q => focusMul(game, p, q) > 1)) {
+      let bs = -1;
+      for (const q of near) { const sc = focusMul(game, p, q) / (T.pick === 'random' ? 1 : Math.max(0.05, density(q))); if (sc > bs) { bs = sc; target = q; } }
     }
     if (spares(game, p, target)) target = near.filter(q => q !== game.human && game.standing(p.id, q.id) <= 0).reduce((a, b) => (!a || density(b) < density(a) ? b : a), null);
   }
@@ -530,7 +606,7 @@ function patientThink(game, p, E) {
 
   // Only attack when it stays safe; among safe options take the most land, wiping someone out
   // counts double, and a player that can be wiped out is always worth it however small.
-  const top = Math.max(1, ...game.players.filter(q => q.alive && q.spawned && q !== p).map(q => q.tiles));
+  const top = Math.max(1, ...game.players.filter(q => q.alive && q.spawned && q !== p && isFoe(game, p.id, q.id)).map(q => q.tiles));
   // Troop growth peaks at 40% of the cap. Below it, troops spent now are growth lost, so a patient bot
   // asks for a bigger safety margin and holds back small attacks until it has recovered.
   const x = p.troops / cap, deficit = Math.max(0, 0.4 - x) / 0.4;
@@ -557,7 +633,7 @@ function patientThink(game, p, E) {
       // Their Capital within CAPITAL_AIM tiles of our front: taking it costs them troops and gold, so x1.5.
       if (game.rules.capital && reachesCapital(game, p, q)) fuzz *= CAPITAL_BONUS;
       // A target other boats are already heading for is less appealing (sharper bots mind more).
-      if (!near.includes(q)) fuzz *= Math.pow(E.crowd, game.boats.filter(b => b.target === q.id).length);
+      if (!near.includes(q)) fuzz *= Math.pow(E.crowd, game.boats.filter(b => b.target === q.id && !(teamPlay(game, p) && b.owner !== p.id && game.ally(b.owner, p.id))).length);
       // A chip (15%, Expert only): an army at its cap regrows a slice at full speed, so a small
       // safe attack is nearly free even when a big one would leave the bot exposed.
       for (const share of E.chip || relaxed ? [0.08, 0.15, 0.3, 0.5, 0.7] : [0.3, 0.5, 0.7]) {
@@ -595,7 +671,7 @@ function patientThink(game, p, E) {
     let best = null;
     for (const g of game.gapTo(p, E.reach).values()) {
       const q = game.players[g.id];
-      if (!q.alive || near.includes(q)) continue;
+      if (!q.alive || near.includes(q) || !isFoe(game, p.id, q.id)) continue;
       const pl = plan(game, p, q, 0.5, [...near, q]);
       if (pl.safe < E.safety * L.safety || (pl.gain < E.minGain && !pl.wipes && q.tiles > E.cleanup * game.landTiles)) continue;
       const send = g.depth * 8 * game.rules.tileCost * game.rules.contested * AVG_TERRAIN * 1.5 + 300;
@@ -633,7 +709,7 @@ function patientThink(game, p, E) {
   // The sharpest bots weigh sea targets against land ones instead of only when land runs out.
   if (E.exact && game.time >= (p.nextSea || 0)) {
     p.nextSea = game.time + 2 + game.rand() * 4;
-    const sea = choose(game.players.filter(q => q.alive && q.spawned && q !== p && !near.includes(q)), full);
+    const sea = choose(game.players.filter(q => q.alive && q.spawned && q !== p && !near.includes(q) && isFoe(game, p.id, q.id)), full);
     if (sea.length && (!land.length || sea[0].score * 0.7 > land[0].score) && sea.some(o => game.sendBoat(p, o.q.id, null, o.send, -1, avoid(p)))) return;
   }
   if (land.length && game.rules.relations) {
@@ -645,6 +721,6 @@ function patientThink(game, p, E) {
   // Nothing worth taking by land: weigh every other player across the sea the same way.
   if (game.time < (p.nextSea || 0)) return;
   p.nextSea = game.time + 2 + game.rand() * 4;
-  const sea = choose(game.players.filter(q => q.alive && q.spawned && q !== p && !near.includes(q)), full);
+  const sea = choose(game.players.filter(q => q.alive && q.spawned && q !== p && !near.includes(q) && isFoe(game, p.id, q.id)), full);
   sea.some(o => game.sendBoat(p, o.q.id, null, o.send, -1, avoid(p)));
 }

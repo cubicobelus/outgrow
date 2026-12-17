@@ -1217,6 +1217,75 @@ check('teams: troop sends refused to a non-touching teammate and to an enemy, an
   return JSON.stringify(r.stats);
 });
 
+// ---- Team play of the bots (P30.6 to P30.9) ----
+check('teams: no bot ever attempts an attack or boat at a teammate (3v3, every level, 3000 ticks)', () => {
+  const r = rb(`(function () {
+    const g = startedGame([0, 0, 0, 0, 1, 1, 1], ['expert', 'medium', 'easy', 'hard', 'medium', 'easy'], 4242);
+    g.human.alive = false;
+    let tried = 0, started = 0;
+    const ol = g.launchAttack.bind(g), ob = g.sendBoat.bind(g);
+    g.launchAttack = (p, t, tr, aim) => { if (t >= 0 && g.ally(p.id, t)) tried++; const ok = ol(p, t, tr, aim); if (ok) started++; return ok; };
+    g.sendBoat = (p, t, ...rest) => { if (t >= 0 && g.ally(p.id, t)) tried++; const ok = ob(p, t, ...rest); if (ok) started++; return ok; };
+    playStart(g);
+    for (let k = 0; k < 3000; k++) g.step();
+    return { tried, started };
+  })()`);
+  assert(r.tried === 0, r.tried + ' attempted attacks or boats at a teammate');
+  assert(r.started > 0, 'no attacks at all (test is empty)');
+  return r.started + ' started, 0 attempted at a teammate';
+});
+
+// Three bands of land in row order: ids[0] on top, ids[1] in the middle, ids[2] below, so ids[0] never touches ids[2].
+rb(`
+  function bandGame(types, teams, order, fracs) {
+    const g = new Game(generateMap(220, 140, 31676), 31676, types, { teams });
+    for (const p of g.players) p.spawned = true;
+    g.players[0].spawned = false;
+    g.phase = 'play'; g.time = 100;
+    carve(g, order, fracs);
+    for (const p of g.players) if (p.isBot && p.botType === 'easy') p.passive = true; // the enemy only stands there
+    return g;
+  }
+`);
+
+check('teams: a walled-in Hard bot at 95% of its cap sends to the teammate at the front within 2 s', () => {
+  const r = rb(`(function () {
+    // 1 (Hard) on top touches only 2 (Hard, teammate); 2 touches the enemy 3 below.
+    const g = bandGame(['hard', 'hard', 'easy'], [0, 0, 0, 1], [1, 2, 3], [0.3, 0.4, 0.3]);
+    const A = g.players[1], B = g.players[2];
+    const wall = !g.touches(1, 3) && !g.touches(1, NEUTRAL) && g.touches(2, 3);
+    A.troops = 0.95 * g.capOf(A); B.troops = 0.3 * g.capOf(B);
+    const before = A.troops;
+    steps(g, 2);
+    return { wall, sent: g.sendStats.sent, from: g.transfers.concat([]).map(t => t.from + '>' + t.to), got: B.gotFrom && B.gotFrom[1], dropped: before - A.troops };
+  })()`);
+  assert(r.wall, 'test setup: bot 1 is not walled in or bot 2 not at the front');
+  assert(r.sent > 0 && r.got !== undefined, 'no send to the front teammate in 2 s (sent ' + r.sent + ')');
+  return 'sent ' + Math.round(r.sent) + ' ' + r.from.join(',');
+});
+
+check('teams: a bot sends nothing back to a player that sent to it in the last 10 s', () => {
+  const r = rb(`(function () {
+    // 3 (enemy, top) attacks 1 (Hard); 2 (Hard, below 1, a teammate) would rescue 1, but 1 sent to 2 6 s ago.
+    const g = bandGame(['hard', 'hard', 'easy'], [0, 0, 0, 1], [3, 1, 2], [0.3, 0.4, 0.3]);
+    const A = g.players[1], B = g.players[2], E = g.players[3];
+    A.troops = 0.05 * g.capOf(A); B.troops = 0.9 * g.capOf(B);
+    B.gotFrom = { 1: g.time - 6 };
+    A.nextBoat = B.nextBoat = 1e9; // no boats: B keeps its army
+    const t0 = g.time, feed = () => { B.troops = Math.max(B.troops, 0.9 * g.capOf(B)); if (!g.attacks.some(a => a.attacker === 3 && a.target === 1)) { E.troops = g.capOf(E); g.launchAttack(E, 1, 0.35 * g.capOf(E)); } };
+    const out = { early: 0, late: 0, setup: g.touches(3, 1) && !g.touches(3, 2) };
+    for (let k = 0; k < 16; k++) {
+      feed(); steps(g, 0.5);
+      if (g.time - t0 < 3.5) out.early = g.sendStats.sent; else out.late = g.sendStats.sent;
+    }
+    return out;
+  })()`);
+  assert(r.setup, 'test setup: enemy should touch 1 only');
+  assert(r.early === 0, 'sent back within 10 s: ' + r.early);
+  assert(r.late > 0, 'never rescued even after the 10 s (the test would pass without the rule): ' + r.late);
+  return 'nothing for 3.5 s, then ' + Math.round(r.late);
+});
+
 const ok = results.filter(Boolean).length;
 console.log(ok + '/' + results.length + ' passed');
 process.exit(ok === results.length ? 0 : 1);
