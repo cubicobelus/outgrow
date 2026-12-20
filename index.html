@@ -26,6 +26,7 @@
   <div class="bar" title="Troops toward your cap"><div id="fill"></div></div>
   <div class="row" id="goldRow" title="Gold comes in from your land. Spend it on buildings."><span class="label">Gold</span><span><span id="gold"></span> <span id="goldRate" class="dim"></span></span></div>
   <div class="row"><span class="label">Growth</span><span id="growth"></span></div>
+  <div class="row" id="teamRow" hidden><span id="teamLine"></span></div>
   <div class="row"><span class="label">Land</span><span id="land"></span></div>
   <div class="row" title="Your troops spread over your land: what each tile costs an attacker"><span class="label">Troops per tile</span><span id="density"></span></div>
   <div class="row"><span class="label">Fronts</span><span id="fronts"></span></div>
@@ -74,11 +75,11 @@
     <h3>Map</h3>
     <button id="mapPick"><canvas id="mapPickThumb" width="96" height="56"></canvas><span class="info"><b id="mapPickName"></b><small id="mapPickBadge"></small></span><span class="change">Change</span></button>
     <h3>Opponents</h3>
-    <div id="oppMode" class="seg wide"><button data-mode="mix">Default mix</button><button data-mode="one">One level</button><button data-mode="custom">Custom</button></div>
+    <div id="oppMode" class="seg wide"><button data-mode="mix">Default mix</button><button data-mode="one">One level</button><button data-mode="custom">Custom</button><button data-mode="teams">Teams</button></div>
     <div id="lineup"></div>
     <p id="oppNote" class="note"></p>
-    <h3>Rules</h3>
-    <div class="rule"><span class="name">Diplomacy<small>standing with every player; friends trade and leave you be</small></span><button id="diplomacy" title="Diplomacy: standing with every player">On</button></div>
+    <h3 id="rulesH">Rules</h3>
+    <div class="rule" id="diplRule"><span class="name">Diplomacy<small>standing with every player; friends trade and leave you be</small></span><button id="diplomacy" title="Diplomacy: standing with every player">On</button></div>
     <div class="foot">
       <p id="summary"></p>
       <button id="play" class="primary">Play</button>
@@ -118,6 +119,7 @@
         </div>
         <p class="dim">Pick a building, then click your land. Building on land taken in the last 20 seconds takes twice as long. <kbd>Esc</kbd> or a right click cancels. Hover a building to see its range; gold lines show trade.</p></section>
       <section><h3>Diplomacy</h3><p>An optional rule, on by default (switch it off in Rules before you play). You have a <b>standing</b> with every player, shown as a bar by their name on the leaderboard. It grows on a quiet shared border and drops when either side attacks; friends of someone you attack think less of you. Friends trade with you (each, up to 3: +1 gold/s and 4% more troop cap) and mostly leave you alone. Hover a player on the board or the map to see your relation.</p></section>
+      <section><h3>Teams</h3><p>Pick <b>Teams</b> in the menu to play 2v2 up to 5v5 with bot teammates. Only the other team can be attacked. <b>Tap or click a teammate whose land touches yours</b> to send them the chosen share of your troops (up to 2 sends at a time; they arrive after 2 seconds). Teammates whose land touches yours, joined together, <b>trade</b>: more gold and more troop cap for each one in your group (up to 3). The team with the most land wins: 80% together, the last team standing, or the most land when time runs out. Fall out and you can keep watching your team.</p></section>
       <section><h3>Terrain</h3>
         <div class="chips">
           <span><i style="background:rgb(150,178,104)"></i>Plains &times;1</span>

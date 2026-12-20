@@ -1,5 +1,7 @@
 // Drawing: the map is painted one pixel per tile into a small canvas, then scaled up.
 
+const TEAM_COLORS = ['#4da3ff', '#ff5c5c', '#4cd07d', '#ffc94d']; // badge colours, the same in main.js
+const TEAM_LETTERS = ['A', 'B', 'C', 'D'];
 const phoneStartTiles = 60; // phone: tiles across the free area's shorter side after the ease to your start
 
 class Renderer {
@@ -30,7 +32,7 @@ class Renderer {
     let c = TERRAIN[g.map.terrain[i]].color;
     if (o !== NEUTRAL) {
       const pc = g.players[o].color;
-      if (g.isBorder(i)) c = [pc[0] * 0.55, pc[1] * 0.55, pc[2] * 0.55];
+      if (g.teamsOn ? this.teamEdge(i, o) : g.isBorder(i)) c = [pc[0] * 0.55, pc[1] * 0.55, pc[2] * 0.55];
       else c = [pc[0] * 0.6 + c[0] * 0.4, pc[1] * 0.6 + c[1] * 0.4, pc[2] * 0.6 + c[2] * 0.4];
       // Fresh ground shows pale and fills in to full colour as it firms up.
       const f = g.freshness(i);
@@ -41,6 +43,15 @@ class Renderer {
       }
     }
     d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+  }
+
+  // Team games: a tile is on the edge of its team's country when a 4-neighbour is not its own team's land.
+  teamEdge(i, o) {
+    const g = this.game, n = g.neighbors(i);
+    if (n.length < 4) return true;
+    const t = g.players[o].team;
+    for (const j of n) { const q = g.owner[j]; if (q === NEUTRAL || g.players[q].team !== t) return true; }
+    return false;
   }
 
   isPhone() { return document.body.classList.contains('phone'); }
@@ -227,17 +238,58 @@ class Renderer {
       ctx.lineWidth = size / 4;
       ctx.strokeStyle = 'rgba(0,0,0,0.6)';
       ctx.fillStyle = '#fff';
-      if (!l.main) { ctx.strokeText(p.name, x, y); ctx.fillText(p.name, x, y); continue; }
-      ctx.strokeText(p.name, x, y - size * 0.55);
-      ctx.fillText(p.name, x, y - size * 0.55);
+      if (!l.main) { this.nameLabel(p, x, y, size); continue; }
+      this.nameLabel(p, x, y - size * 0.55, size);
       ctx.font = `${size * 0.8}px system-ui, sans-serif`;
       ctx.strokeText(fmt(p.troops), x, y + size * 0.45);
       ctx.fillText(fmt(p.troops), x, y + size * 0.45);
     }
     this.drawClashes();
     this.drawAttacks();
+    this.drawTransfers();
     this.drawBoats();
     this.drawBuildOverlay();
+  }
+
+  // A player's name centred at (x, y); in team games a badge with the team letter sits before it.
+  nameLabel(p, x, y, size) {
+    const ctx = this.ctx;
+    if (!this.game.teamsOn) { ctx.strokeText(p.name, x, y); ctx.fillText(p.name, x, y); return; }
+    const bs = size * 0.95, gap = size * 0.25, nw = ctx.measureText(p.name).width, left = x - (bs + gap + nw) / 2;
+    const bx = left + bs / 2;
+    ctx.textAlign = 'left';
+    ctx.strokeText(p.name, left + bs + gap, y); ctx.fillText(p.name, left + bs + gap, y);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = TEAM_COLORS[p.team];
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = Math.max(1.5, size / 8);
+    ctx.beginPath(); ctx.roundRect(bx - bs / 2, y - bs / 2, bs, bs, bs * 0.25); ctx.stroke(); ctx.fill();
+    ctx.fillStyle = '#0b1220';
+    ctx.font = `800 ${size * 0.72}px system-ui, sans-serif`;
+    ctx.fillText(TEAM_LETTERS[p.team], bx, y + size * 0.04);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = size / 4;
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+  }
+
+  // Troop sends between teammates in flight: an arrow from the sender's border toward the receiver's land,
+  // with a pill of the troops moving along it over the send delay.
+  drawTransfers() {
+    const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr;
+    if (!g.teamsOn || !g.transfers.length) return;
+    const px = x => v.x + (x + 0.5) * v.scale, py = y => v.y + (y + 0.5) * v.scale;
+    for (const t of g.transfers) {
+      const mine = t.from === g.human.id, f = Math.max(0, Math.min(1, 1 - (t.at - g.time) / g.rules.sendDelay));
+      const ax = px(t.x), ay = py(t.y), bx = px(t.tx), by = py(t.ty);
+      const ang = Math.atan2(by - ay, bx - ax), c = g.players[t.from].color;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 5 * k;
+      const head = (x, y) => { ctx.moveTo(x - Math.cos(ang - 0.5) * 9 * k, y - Math.sin(ang - 0.5) * 9 * k); ctx.lineTo(x, y); ctx.lineTo(x - Math.cos(ang + 0.5) * 9 * k, y - Math.sin(ang + 0.5) * 9 * k); };
+      for (const [col, w] of [['rgba(0,0,0,0.55)', 5 * k], [mine ? '#ffd54a' : `rgb(${c})`, 2.5 * k]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); head(bx, by); ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
+      this.pill(ax + (bx - ax) * f, ay + (by - ay) * f, fmt(t.troops), c, false, mine);
+    }
   }
 
   // Everything the buildings add to the map: ore gems, siege rings, icons with build rings, port ships, splashes.
@@ -482,6 +534,27 @@ class Renderer {
         }
       }
     }
+    if (g.teamsOn) {
+      // Network trade: a line between the Capitals (the nearest City stands in for a lost one) of each pair of
+      // teammates whose land touches. Yours: the pairs inside your own touching group.
+      const anchor = (p, toward) => {
+        if (caps[p]) return caps[p];
+        let best = null, bd = Infinity;
+        for (const cb of cities[p] || []) { const d = toward ? (cb.x - toward.x) ** 2 + (cb.y - toward.y) ** 2 : 0; if (d < bd) { bd = d; best = cb; } }
+        return best;
+      };
+      const live = g.players.filter(p => p.alive && p.spawned), pairs = [], grp = new Map(live.map(p => [p.id, p.id]));
+      const find = a => { while (grp.get(a) !== a) a = grp.get(a); return a; };
+      for (const p of live) for (const q of live) {
+        if (q.id <= p.id || p.team !== q.team || !g.touchesLand(p, q)) continue;
+        pairs.push([p, q]); grp.set(find(p.id), find(q.id));
+      }
+      for (const [p, q] of pairs) {
+        const a0 = anchor(p.id, null), b0 = anchor(q.id, null);
+        const a = a0 && anchor(p.id, b0), b = b0 && anchor(q.id, a0);
+        if (a && b) out.friends.push([a.x, a.y, b.x, b.y, hid >= 0 && g.players[hid].alive && find(p.id) === find(hid)]);
+      }
+    }
     if (R.relations) {
       const anchor = (p, toward) => {
         if (caps[p]) return caps[p];
@@ -510,7 +583,7 @@ class Renderer {
   // Trade lines, faint by design: yours a little stronger, everyone else's much fainter.
   drawTrade() {
     const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, h = g.human;
-    if (!h || !h.alive || !g.rules.buildings && !g.rules.relations) return;
+    if (!h || !h.alive || !g.rules.buildings && !g.rules.relations && !g.teamsOn) return;
     const W = this.canvas.width, H = this.canvas.height, now = performance.now();
     const t = this.tradeLinks();
     const px = x => v.x + (x + 0.5) * v.scale, py = y => v.y + (y + 0.5) * v.scale;

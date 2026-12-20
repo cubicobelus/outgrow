@@ -16,7 +16,12 @@ const canvas = document.getElementById('map');
 const el = id => document.getElementById(id);
 // Opponents: mode 'mix' draws `count` bots by MIX, 'one' makes `count` bots of level `one`,
 // 'custom' uses the per-level counts.
-const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', diplomacy: true, easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated' };
+// Mode 'teams' makes size v size: you and size-1 bot teammates against size bots, all of level tlevel ('mix' or a level key).
+const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', diplomacy: true, easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated', size: 3, tlevel: 'mix' };
+const TEAM_SIZES = [2, 3, 4, 5];
+// TEAM_LETTERS and TEAM_COLORS (the team badge) are in render.js
+const teamsMode = () => setup.mode === 'teams';
+const badgeHtml = t => `<span class="tb" style="background:${TEAM_COLORS[t]}">${TEAM_LETTERS[t]}</span>`;
 // Lifetime stats live in the browser's localStorage under one key. Every access is guarded: when storage
 // is missing or throws (private window, some file:// setups) the game works the same, just without saving.
 const store = {
@@ -32,11 +37,30 @@ let armed = null; // the building kind picked in the build bar, waiting for a ma
 let ghost = -1, touchTip = null, lastTouch = -1e9, bannerMsg = '';
 const recentTouch = () => performance.now() - lastTouch < 900; // browsers send emulated mouse events after a touch
 let msgTimer = 0, ended = false, watching = false, howFrom = 'menu';
+let outShown = false, outCard = false, teamRecorded = false, teamOver = false; // team games: the "You're out" card has been shown / the result was recorded
+let sendsSeen = new Set(); // team sends to the human still in flight, to announce their arrival
 let warned = new Set(); // attacks and boats on the human already announced
 let lastPhase = null; // the phase seen last frame, to catch the start window ending
 
 // The default mix is drawn from the match seed, so ?seed= replays the same opponents.
 function lineupFromSetup(rand, count = setup.count) {
+  if (teamsMode()) {
+    const n = setup.size, draw = () => {
+      let r = rand() * MIX.reduce((a, b) => a + b), k = 0;
+      while (r >= MIX[k]) r -= MIX[k++];
+      return LEVELS[k][0];
+    };
+    let enemies, mates;
+    if (setup.tlevel === 'mix') {
+      enemies = Array.from({ length: n }, draw);
+      mates = enemies.slice();
+      mates.splice(Math.floor(rand() * n), 1);
+    } else {
+      enemies = Array(n).fill(setup.tlevel);
+      mates = Array(n - 1).fill(setup.tlevel);
+    }
+    return { lineup: [...mates, ...enemies], teams: [0, ...Array(n - 1).fill(0), ...Array(n).fill(1)] };
+  }
   if (setup.mode === 'one') return Array(count).fill(setup.one);
   if (setup.mode === 'custom') return LEVELS.flatMap(([key]) => Array(setup[key]).fill(key));
   const total = MIX.reduce((a, b) => a + b);
@@ -48,7 +72,7 @@ function lineupFromSetup(rand, count = setup.count) {
   return picks.sort((a, b) => a - b).map(k => LEVELS[k][0]);
 }
 
-const botCount = () => (setup.mode === 'custom' ? LEVELS.reduce((s, [k]) => s + setup[k], 0) : setup.count);
+const botCount = () => (teamsMode() ? 2 * setup.size - 1 : setup.mode === 'custom' ? LEVELS.reduce((s, [k]) => s + setup[k], 0) : setup.count);
 
 // A match map can be fixed with ?seed=123 in the address, which helps to replay or test a map.
 // lineup: bot types, or a function that draws them from a random source seeded by the match.
@@ -65,8 +89,12 @@ function load(lineup, human) {
     if (setup.count === defaultBots('random')) bots = defaultBots(id);
   }
   const map = id === 'generated' ? generateMap(MAP_W, MAP_H, seed) : loadWorldMap(id);
-  if (typeof lineup === 'function') lineup = lineup(mulberry32(seed ^ 0x2545f491), bots);
-  game = new Game(map, seed, lineup, human ? { relations: setup.diplomacy } : {});
+  let teams = null;
+  if (typeof lineup === 'function') {
+    lineup = lineup(mulberry32(seed ^ 0x2545f491), bots);
+    if (!Array.isArray(lineup)) ({ lineup, teams } = lineup); // team mode: { lineup, teams }
+  }
+  game = new Game(map, seed, lineup, human ? (teams ? { relations: false, teams } : { relations: setup.diplomacy }) : {});
   game.mapName = id === 'generated' ? 'Generated' : MAP_INFO.find(m => m.id === id).name;
   if (!human) game.human.alive = false;
   game.human.peak = 0;
@@ -75,6 +103,8 @@ function load(lineup, human) {
   renderer.resize();
   lastPhase = game.phase;
   ended = false; watching = false; paused = false; acc = 0; warned = new Set();
+  outShown = false; outCard = false; sendsSeen = new Set(); teamRecorded = false; teamOver = false;
+  document.body.classList.toggle('teams', game.teamsOn);
   el('board').classList.remove('show'); el('relBtn').classList.remove('on');
   setArmed(null);
   if (setup.map === 'random' && human) showMsg(`Random map: ${MAP_INFO.find(m => m.id === id).name}`, 4);
@@ -290,7 +320,13 @@ function openPicker() {
 function renderSetup() {
   const total = botCount();
   document.querySelectorAll('#oppMode button').forEach(b => b.classList.toggle('on', b.dataset.mode === setup.mode));
-  if (setup.mode === 'custom') {
+  const tm = teamsMode();
+  el('diplRule').hidden = tm; el('rulesH').hidden = tm;
+  if (tm) {
+    el('lineup').innerHTML =
+      `<div class="seg wide" id="teamSize">${TEAM_SIZES.map(n => `<button data-size="${n}" class="${n === setup.size ? 'on' : ''}">${n}v${n}</button>`).join('')}</div>` +
+      `<div class="seg wide" id="oneLevel">${[['mix', 'Mix'], ...LEVELS].map(([key, name]) => `<button data-tlevel="${key}" class="${key === setup.tlevel ? 'on' : ''}">${name}</button>`).join('')}</div>`;
+  } else if (setup.mode === 'custom') {
     el('lineup').innerHTML = LEVELS.map(([key, name, note]) =>
       `<div class="lv"><span class="name">${name}<small>${note}</small></span>` +
       counter(key, setup[key], total <= 1 ? setup[key] : 0, total >= MAX_BOTS ? setup[key] : MAX_BOTS) + '</div>').join('');
@@ -300,9 +336,10 @@ function renderSetup() {
       : '') + `<div class="lv"><span class="name">Bots</span>${counter('count', setup.count, 1, MAX_BOTS)}</div>`;
   }
   const [, oneName, oneNote] = LEVELS.find(([k]) => k === setup.one);
-  el('oppNote').textContent = setup.mode === 'mix' ? 'Each bot is drawn at random: 4 Easy to 3 Medium to 2 Hard to 1 Expert, on average.'
+  el('oppNote').textContent = tm ? `You and ${setup.size - 1} bot teammate${setup.size > 2 ? 's' : ''} against ${setup.size} bots. Hold 80% of the land together, or the most when time runs out.`
+    : setup.mode === 'mix' ? 'Each bot is drawn at random: 4 Easy to 3 Medium to 2 Hard to 1 Expert, on average.'
     : setup.mode === 'one' ? `${oneName} bots: ${oneNote}.` : '';
-  el('oppNote').hidden = setup.mode === 'custom';
+  el('oppNote').hidden = setup.mode === 'custom' && !tm;
   const info = MAP_INFO.find(m => m.id === setup.map);
   drawThumb(el('mapPickThumb'), setup.map);
   el('mapPickName').textContent = info.name;
@@ -311,7 +348,8 @@ function renderSetup() {
   const who = setup.mode === 'mix' ? 'default mix' : setup.mode === 'one' ? `all ${setup.one}` : 'custom';
   el('diplomacy').classList.toggle('on', setup.diplomacy);
   el('diplomacy').textContent = setup.diplomacy ? 'On' : 'Off';
-  el('summary').textContent = `${mapName}${setup.map === 'random' ? '' : ` (${sizeClass(mapLand(setup.map))})`}, ${total + 1} players, ${who}${setup.diplomacy ? ', diplomacy' : ''}`;
+  if (tm) el('summary').textContent = `${setup.size}v${setup.size} \u00b7 ${setup.tlevel === 'mix' ? 'Mix' : LEVELS.find(l => l[0] === setup.tlevel)[1]} \u00b7 ${mapName}`;
+  else el('summary').textContent = `${mapName}${setup.map === 'random' ? '' : ` (${sizeClass(mapLand(setup.map))})`}, ${total + 1} players, ${who}${setup.diplomacy ? ', diplomacy' : ''}`;
 }
 
 // ---- building ----
@@ -410,6 +448,15 @@ function assistTile(clientX, clientY) {
   return near[0].i;
 }
 
+// A tap or click on a teammate's land: send them the chosen share of your troops, or say why not.
+function sendToMate(q) {
+  const me = game.human;
+  if (game.sendTroops(me, q, me.troops * share)) return;
+  if (!game.touchesLand(me, q)) showMsg('You can only send troops to a teammate whose land touches yours.', 2.5);
+  else if (game.transfers.filter(t => t.from === me.id).length >= game.rules.maxSends) showMsg('Two sends are already on their way.', 2.5);
+  else showMsg('Not enough troops to send.', 2);
+}
+
 function clickTile(clientX, clientY, touch) {
   if (mode !== 'game' || ended) return;
   if (paused && (!armed || !el('pause').hidden)) return; // while paused only a build can be placed
@@ -432,6 +479,7 @@ function clickTile(clientX, clientY, touch) {
   if (!me.alive || !game.isLand(i)) return;
   const target = game.owner[i];
   if (target === me.id) return;
+  if (game.teamsOn && target !== NEUTRAL && game.ally(me.id, target)) { sendToMate(game.players[target]); return; } // never an attack
   const troops = me.troops * share;
   // Land on a landmass we already hold a piece of, and a player we touch, is attacked over land from
   // anywhere on it; otherwise land that connects to ours is attacked over land; anything else needs a boat.
@@ -564,6 +612,8 @@ el('lineup').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.one) setup.one = b.dataset.one;
+  else if (b.dataset.size) setup.size = +b.dataset.size;
+  else if (b.dataset.tlevel) setup.tlevel = b.dataset.tlevel;
   else setup[b.dataset.key] += +b.dataset.d;
   renderSetup();
 });
@@ -658,7 +708,11 @@ el('quit').addEventListener('click', toMenu);
 el('again').addEventListener('click', startMatch);
 el('toMenu').addEventListener('click', toMenu);
 // Keep playing (or watching): the match runs on with no clock and no 80% rule until one player is left.
-el('watch').addEventListener('click', () => { showScreen(null); ended = false; game.freeplay = true; watching = !game.human.alive; });
+el('watch').addEventListener('click', () => {
+  showScreen(null); ended = false;
+  if (outCard) { outCard = false; return; } // out but the team plays on: just watch, the match rules stay as they were
+  game.freeplay = true; watching = !game.human.alive;
+});
 // Phone flag: a narrow screen, or a touch screen that is short (a phone on its side). Sets body classes
 // phone, touch (coarse pointer), portrait / landscape, and fold (landscape under 576 px: builds fold into one button).
 function updatePhone() {
@@ -730,6 +784,13 @@ function updateHud() {
   }
   el('growth').textContent = `+${fmt(growthPerSec(me.troops, cap))}/s`;
   el('fronts').textContent = `${game.frontCount(me.id)} / ${game.rules.maxFronts}`;
+  el('teamRow').hidden = !game.teamsOn;
+  if (game.teamsOn) {
+    const share = t => game.teamLand(t) / game.landTiles * 100;
+    let best = 0;
+    for (let t = 0; t < game.teamCount; t++) if (t !== me.team) best = Math.max(best, share(t));
+    el('teamLine').textContent = `Team ${Math.round(share(me.team))}% vs ${Math.round(best)}%`;
+  }
   el('land').textContent = `${me.tiles} tiles (${(me.tiles / game.landTiles * 100).toFixed(1)}%)`;
   // Past the end (keep playing) the clock counts up instead.
   const left = Math.max(0, Math.ceil(game.rules.matchTime - game.time));
@@ -765,8 +826,18 @@ function updateHud() {
     return `<span class="rm" title="${game.relLabel(s)}"><i style="background:rgb(${c.map(Math.round)})"></i></span>`;
   };
   tradingNow = trading;
-  const row = (p, r) => `<tr data-p="${p.id}"${p === me ? ' class="me"' : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}</td>` +
+  const row = (p, r) => `<tr data-p="${p.id}"${p === me || game.teamsOn ? ` class="${p === me ? 'me ' : ''}${game.teamsOn ? 'mem' : ''}"` : ''}><td class="rank">${r}</td><td>${game.teamsOn ? badgeHtml(p.team) : ''}<span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}</td>` +
     `<td>${(p.tiles / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(p.troops)}</td></tr>`;
+  if (game.teamsOn) {
+    // Each team's row first (land share, troops), then its living members; phones list only your own team's members.
+    const teams = Array.from({ length: game.teamCount }, (_, t) => ({ t, land: game.teamLand(t), troops: alive.filter(p => p.team === t).reduce((a, p) => a + p.troops, 0) }))
+      .sort((a, b) => b.land - a.land || a.t - b.t);
+    el('board').classList.remove('rel');
+    el('board').innerHTML = teams.map((T, k) => `<tr class="team${T.t === me.team ? ' mine' : ''}"><td class="rank">${k + 1}</td><td>${badgeHtml(T.t)}Team ${TEAM_LETTERS[T.t]}</td>` +
+      `<td>${(T.land / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(T.troops)}</td></tr>` +
+      (phoneUi && T.t !== me.team ? '' : alive.filter(p => p.team === T.t).map(p => row(p, '')).join(''))).join('');
+    return;
+  }
   const mine = alive.indexOf(me), top = 8;
   el('board').classList.toggle('rel', !!dip);
   const html = alive.slice(0, top).map((p, k) => row(p, k + 1)).join('') +
@@ -805,6 +876,17 @@ function buildingTip(b) {
 
 function updateTip() {
   const tip = el('tip');
+  if (rowTip >= 0 && game.teamsOn && mode === 'game' && rowTip !== game.human.id && game.players[rowTip] && game.ally(game.human.id, rowTip)) {
+    const q = game.players[rowTip], R = game.rules, net = q.net || 0;
+    tip.innerHTML = `<b>${esc(q.name)}</b>${q.isBot ? ` <span style="color:var(--dim)">${LEVELS.find(l => l[0] === q.botType)[1]}</span>` : ''}` +
+      `<div>Net ${net}${net ? ` <span style="color:var(--gold)">+${Math.round(net * R.teamNetGold * 100)}% gold, +${Math.round(net * R.teamNetCap * 100)}% troop cap</span>` : ''}</div>` +
+      `<div style="color:var(--dim)">Tap or click its land to send troops</div>`;
+    tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, rowX - w - 16) + 'px';
+    tip.style.top = Math.min(innerHeight - h - 8, rowY + 8) + 'px';
+    return;
+  }
   if (rowTip >= 0 && game.rules.relations && mode === 'game' && rowTip !== game.human.id && game.players[rowTip]) {
     const q = game.players[rowTip], R = game.rules;
     tip.innerHTML = `<b>${esc(q.name)}</b><div>${game.relLabel(game.standing(game.human.id, rowTip))}${tradingNow.has(rowTip) ? ` <span style="color:var(--gold)">+${R.relTrade} gold/s, +${Math.round(R.relTradeCap * 100)}% troop cap</span>` : ''}</div>`;
@@ -855,7 +937,8 @@ function updateMapTip(tip) {
     row('Growth', `+${fmt(growthPerSec(q.troops, cap))}/s`) +
     row('Land', `${q.tiles} (${(q.tiles / game.landTiles * 100).toFixed(1)}%)`) +
     row('Troops per tile', (q.troops / Math.max(1, q.tiles)).toFixed(1)) +
-    row('Fronts', `${game.frontCount(q.id)} / ${game.rules.maxFronts}`) + relRow(q);
+    row('Fronts', `${game.frontCount(q.id)} / ${game.rules.maxFronts}`) + relRow(q) +
+    (game.teamsOn ? row('Team', `${TEAM_LETTERS[q.team]}${game.ally(game.human.id, q.id) && q !== game.human ? ` (net ${q.net || 0})` : ''}`) : '');
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = Math.min(innerWidth - w - 8, m.x + 16) + 'px';
@@ -876,6 +959,13 @@ function recordMatch(result) {
   const o = store.get();
   if (!o) return;
   const st = o.stats = o.stats || {};
+  if (game.teamsOn) { // team games are counted apart from free-for-all, per team size
+    const n = game.players.filter(p => p.team === game.human.team).length;
+    const g = ((st.teams = st.teams || {})[n] = st.teams[n] || { games: 0, wins: 0 });
+    g.games++; if (result === 'win') g.wins++;
+    store.set(o);
+    return;
+  }
   const tot = st.totals = st.totals || { games: 0, wins: 0, bestWinTime: null };
   const won = result === 'win';
   const level = LEVELS.map(l => l[0]).reverse().find(k => game.players.some(p => p.botType === k));
@@ -896,7 +986,9 @@ function recordMatch(result) {
 
 function renderStats() {
   const st = (store.get() || {}).stats, tot = st && st.totals;
-  if (!tot || !tot.games) {
+  const teamSt = (st && st.teams) || {};
+  const teamGames = TEAM_SIZES.reduce((a, n) => a + ((teamSt[n] && teamSt[n].games) || 0), 0);
+  if ((!tot || !tot.games) && !teamGames) {
     el('statsBody').innerHTML = '<p class="none">No games yet.</p>';
     el('statsReset').disabled = true; // stays in the footer, greyed out
     return;
@@ -905,24 +997,56 @@ function renderStats() {
   const pct = g => (g.games ? Math.round(g.wins / g.games * 100) : 0) + '%';
   const rows = (list, head) => `<table class="stbl"><tr><th>${head}</th><th>Games</th><th>Wins</th><th>Win %</th></tr>` +
     list.map(([name, g]) => `<tr><td>${esc(name)}</td><td>${g.games}</td><td>${g.wins}</td><td>${pct(g)}</td></tr>`).join('') + '</table>';
+  const teamHtml = teamGames ? '<h3>Team games</h3>' + rows(TEAM_SIZES.map(n => [`${n}v${n}`, teamSt[n] || { games: 0, wins: 0 }]), 'Size') : '';
+  if (!tot || !tot.games) { el('statsBody').innerHTML = teamHtml; return; }
   const lv = st.levels || {}, maps = Object.entries(st.maps || {}).sort((a, b) => b[1].games - a[1].games).slice(0, 10);
   el('statsBody').innerHTML =
     '<table class="stbl top">' + [['Games', tot.games], ['Wins', tot.wins], ['Win rate', pct(tot)],
       ['Fastest win', tot.bestWinTime == null ? '—' : mmss(tot.bestWinTime)]].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>' +
     '<h3>By strongest opponent</h3>' + rows(LEVELS.map(([k, name]) => [name, lv[k] || { games: 0, wins: 0 }]), 'Level') +
-    '<h3>By map</h3><div class="stscroll">' + rows(maps, 'Map') + '</div>';
+    '<h3>By map</h3><div class="stscroll">' + rows(maps, 'Map') + '</div>' + teamHtml;
+}
+
+// Team games: the card for a player who has fallen while their team still stands.
+function showOut() {
+  ended = true; outShown = true; outCard = true;
+  const me = game.human;
+  el('result').textContent = `You're out. Your team holds ${Math.round(game.teamLand(me.team) / game.landTiles * 100)}%`;
+  el('stats').innerHTML = ''; el('graph').hidden = true; el('takenBox').hidden = true;
+  el('again').hidden = true;
+  el('watch').hidden = false; el('watch').textContent = 'Keep watching'; el('watch').className = 'primary';
+  showScreen('overlay');
+  el('watch').focus();
+}
+
+// Rank inside your team: the living by land, then the fallen in reverse order of elimination.
+function teamRank() {
+  const me = game.human, mates = game.players.filter(p => p.team === me.team);
+  const alive = mates.filter(p => p.alive && p.spawned).sort((a, b) => b.tiles - a.tiles);
+  if (me.alive) return alive.indexOf(me) + 1;
+  const fallen = game.eliminated.filter(p => p.team === me.team);
+  return alive.length + (fallen.length - fallen.indexOf(me));
 }
 
 function showEnd(result) {
-  ended = true;
+  ended = true; outCard = false;
   if (!game.recorded) { game.recorded = true; recordMatch(result); }
-  const me = game.human, w = game.winner();
-  el('result').textContent = result === 'win' ? 'Victory' : !me.alive ? 'Wiped out' : `${w.name} wins`;
-  // Keep playing is offered while more than one player stands and the match has not already run on to the end.
-  const standing = game.players.filter(p => p.alive && p.spawned).length;
+  const me = game.human, w = game.teamsOn ? null : game.winner();
+  el('result').textContent = game.teamsOn ? (result === 'win' ? 'Your team wins' : 'Rivals win') : result === 'win' ? 'Victory' : !me.alive ? 'Wiped out' : `${w.name} wins`;
+  // Keep playing is offered while more than one player (team) stands and the match has not already run on to the end.
+  const standing = game.teamsOn ? new Set(game.players.filter(p => p.alive && p.spawned).map(p => p.team)).size : game.players.filter(p => p.alive && p.spawned).length;
   el('watch').hidden = standing < 2 || (game.freeplay && me.alive);
   el('watch').textContent = me.alive ? 'Keep playing' : 'Keep watching';
-  const rows = [
+  el('watch').className = 'ghost';
+  el('again').hidden = false; el('graph').hidden = false;
+  const rows = game.teamsOn ? [
+    ['Team land', `${(game.teamLand(me.team) / game.landTiles * 100).toFixed(1)}%`],
+    ['Your land', `${(me.tiles / game.landTiles * 100).toFixed(1)}%`],
+    ['Peak land', `${(me.peak / game.landTiles * 100).toFixed(1)}%`],
+    ['Rank in team', `${teamRank()} of ${game.players.filter(p => p.team === me.team).length}`],
+    ['Kills', me.kills],
+    ['Time', mmss(game.freeplay ? game.time : Math.min(game.time, game.rules.matchTime))],
+  ] : [
     ['Land', `${(me.tiles / game.landTiles * 100).toFixed(1)}%`],
     ['Peak land', `${(me.peak / game.landTiles * 100).toFixed(1)}%`],
     ['Rank', `${humanRank()} of ${game.players.filter(p => p.spawned).length}`],
@@ -948,11 +1072,16 @@ function drawGraph() {
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   c.clearRect(0, 0, W, H);
   const hs = game.history, t = hs.t.slice(), tiles = hs.tiles.slice();
-  if (!t.length || t[t.length - 1] < game.time - 0.05) { t.push(game.time); tiles.push(game.players.map(p => p.tiles)); }
+  const tt = game.teamsOn ? (hs.teamTiles || []).slice() : null;
+  if (!t.length || t[t.length - 1] < game.time - 0.05) {
+    t.push(game.time); tiles.push(game.players.map(p => p.tiles));
+    if (tt) tt.push(Array.from({ length: game.teamCount }, (_, k) => game.teamLand(k)));
+  }
   const L = 30, R = 6, T = 12, B = 16, pw = W - L - R, ph = H - T - B;
   const t1 = Math.max(t[t.length - 1], 1);
   let mx = 0.05;
   for (const row of tiles) for (const v of row) mx = Math.max(mx, v / game.landTiles);
+  if (tt) for (const row of tt) for (const v of row) mx = Math.max(mx, v / game.landTiles);
   mx = Math.min(1, Math.ceil(mx * 20) / 20);
   const X = s => L + s / t1 * pw, Y = f => T + ph - f / mx * ph;
   c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 1;
@@ -974,6 +1103,16 @@ function drawGraph() {
     for (let k = 0; k < end; k++) { const x = X(t[k]), y = Y(tiles[k][p.id] / game.landTiles); k ? c.lineTo(x, y) : c.moveTo(x, y); }
     c.stroke();
   }
+  // Team games: one thick line per team on top of the player lines.
+  if (tt) {
+    c.lineWidth = 3.5;
+    for (let k = 0; k < game.teamCount; k++) {
+      c.strokeStyle = TEAM_COLORS[k];
+      c.beginPath();
+      for (let j = 0; j < Math.min(t.length, tt.length); j++) { const x = X(t[j]), y = Y(tt[j][k] / game.landTiles); j ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke();
+    }
+  }
 }
 
 // A short warning the first time each attack or boat heads for the human.
@@ -986,6 +1125,28 @@ function warnIncoming() {
     showMsg(`${game.players[x.attacker ?? x.owner].name} is ${x.path ? 'sending a boat at' : 'attacking'} you!`, 2.5);
     el('hud').classList.remove('hit'); void el('hud').offsetWidth; el('hud').classList.add('hit');
   }
+}
+
+// Team games: a short toast when a teammate's send reaches you.
+function watchSends() {
+  const me = game.human;
+  for (const t of game.transfers) if (t.to === me.id && t.from !== me.id) sendsSeen.add(t);
+  for (const t of sendsSeen) {
+    if (game.transfers.includes(t)) continue;
+    sendsSeen.delete(t);
+    showMsg(`${game.players[t.from].name} sent you ${fmt(t.troops)} troops`, 2.5);
+  }
+}
+
+// Team games: the team result ends the match; a fallen player whose team plays on gets the "You're out" card once.
+function teamTick() {
+  const result = game.outcome();
+  if (result) {
+    if (!teamRecorded) { teamRecorded = true; showEnd(result); }
+    else if (!teamOver) { teamOver = true; showMsg('One team is left standing.', 6); } // after Keep playing: no second card
+    return;
+  }
+  if (game.human.spawned && !game.human.alive && !outShown) showOut();
 }
 
 // ---- loop ----
@@ -1001,12 +1162,16 @@ function frame(now) {
       if (game.winner()) load(game.players.filter(p => p.isBot).map(p => p.botType), false);
     } else {
       warnIncoming();
+      if (game.teamsOn) watchSends();
     }
     if (tutorial) tutorialTick(dt);
     if (mode === 'game' && !tutorial) {
       // While watching after being wiped out, only the final winner ends the match.
-      const result = watching ? (game.winner() ? 'lose' : null) : game.outcome();
-      if (result) showEnd(result);
+      if (game.teamsOn) teamTick();
+      else {
+        const result = watching ? (game.winner() ? 'lose' : null) : game.outcome();
+        if (result) showEnd(result);
+      }
     }
   }
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg('', 0); }
@@ -1040,7 +1205,7 @@ function frame(now) {
   renderer.draw(dt);
   if (inGame) {
     updateHud(); updateTip();
-    el('relBtn').hidden = !game.rules.relations;
+    el('relBtn').hidden = !(game.rules.relations || game.teamsOn);
   } else { el('tip').hidden = true; }
   requestAnimationFrame(frame);
 }
