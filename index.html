@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Browser strategy game: grow from a small patch of land, send troops by land and boat, build cities and ports, and hold the most land against up to 15 bots.">
 <title>Outgrow</title>
 <meta property="og:type" content="website">
@@ -94,7 +94,7 @@
     <input id="mapSearch" type="search" placeholder="Search maps" autocomplete="off">
     <div id="regions"></div>
     <div id="mapGrid"></div>
-    <button id="pickerBack" class="primary">Back</button>
+    <div class="foot"><button id="pickerBack" class="primary">Back</button></div>
   </div>
 </div>
 
@@ -136,7 +136,15 @@
           <span><i class="multi"></i>Others, in the attacker's colour</span>
         </div></section>
       <section><h3>Controls</h3>
-        <div class="keys">
+        <div class="keys touchkeys">
+          <span>Tap</span><span>Attack land, or place the building you picked (tap Place to confirm)</span>
+          <span>Drag</span><span>Move the map</span>
+          <span>Pinch</span><span>Zoom (Fit shows the whole map)</span>
+          <span>Long press</span><span>Info on a player, tile or building</span>
+          <span>Speed</span><span>Button at the top: tap to change the game speed</span>
+          <span>Menu</span><span>Button at the top: pause, restart or leave</span>
+        </div>
+        <div class="keys kbdkeys">
           <span><kbd>1</kbd>&ndash;<kbd>5</kbd></span><span>Send share</span>
           <span>Scroll, pinch, <kbd>+</kbd> <kbd>&minus;</kbd></span><span>Zoom (<kbd>0</kbd> whole map)</span>
           <span>Drag, arrow keys</span><span>Move the map</span>
@@ -144,9 +152,9 @@
           <span><kbd>C</kbd> <kbd>F</kbd> <kbd>M</kbd> <kbd>P</kbd> <kbd>S</kbd> <kbd>B</kbd></span><span>Pick a building</span>
           <span><kbd>Esc</kbd></span><span>Menu (or cancel a building)</span>
         </div>
-        <p class="dim">Panels never block the map: click straight through them.</p></section>
+        <p class="dim kbdkeys">Panels never block the map: click straight through them.</p></section>
     </div>
-    <button id="howBack" class="primary">Back</button>
+    <div class="foot"><button id="howBack" class="primary">Back</button></div>
   </div>
 </div>
 
@@ -154,18 +162,20 @@
   <div class="card">
     <h2>Stats</h2>
     <div id="statsBody"></div>
-    <button id="statsReset" class="ghost">Reset stats</button>
-    <button id="statsBack" class="primary">Back</button>
+    <div class="foot"><button id="statsReset" class="ghost">Reset stats</button>
+    <button id="statsBack" class="primary">Back</button></div>
   </div>
 </div>
 
 <div id="pause" class="screen" hidden>
   <div class="card small">
     <h2>Paused</h2>
-    <button id="resume" class="primary">Resume</button>
-    <button id="restart" class="ghost">Restart</button>
-    <button id="pauseHow" class="ghost">How to play</button>
-    <button id="quit" class="ghost">Main menu</button>
+    <div class="foot">
+      <button id="resume" class="primary">Resume</button>
+      <button id="restart" class="ghost">Restart</button>
+      <button id="pauseHow" class="ghost">How to play</button>
+      <button id="quit" class="ghost">Main menu</button>
+    </div>
   </div>
 </div>
 
@@ -175,9 +185,11 @@
     <table id="stats"></table>
     <canvas id="graph" class="graph"></canvas>
     <div id="takenBox"><h3>Taken out</h3><ul id="taken"></ul></div>
-    <button id="again" class="primary">Play again</button>
-    <button id="watch" class="ghost">Keep playing</button>
-    <button id="toMenu" class="ghost">Main menu</button>
+    <div class="foot">
+      <button id="again" class="primary">Play again</button>
+      <button id="watch" class="ghost">Keep playing</button>
+      <button id="toMenu" class="ghost">Main menu</button>
+    </div>
   </div>
 </div>
 

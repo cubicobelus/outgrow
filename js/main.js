@@ -145,6 +145,11 @@ function showCoach() {
   const troops = [el('troops').parentElement, el('fill').parentElement];
   troops.forEach(n => n.classList.toggle('focus', tutorial.step === 2));
   document.querySelector('#build [data-kind=city]').classList.toggle('focus', tutorial.step === 4);
+  // Folded build bar (narrow landscape): open it while the tutorial points at a build button.
+  if (tutorial.step === 4 && document.body.classList.contains('fold')) {
+    el('build').classList.add('open'); el('buildToggle').classList.add('on');
+    el('hud').classList.remove('open'); el('board').classList.remove('show'); el('relBtn').classList.remove('on');
+  }
 }
 
 function finishTutorial() {
@@ -607,6 +612,10 @@ el('statsReset').addEventListener('click', () => {
 });
 el('howBack').addEventListener('click', () => showScreen(howFrom));
 el('pauseBtn').addEventListener('click', () => setPaused(true));
+// Leaving the page (tab switch, app switch, screen off) pauses a running match and opens the pause menu.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && mode === 'game' && !ended && !paused) setPaused(true);
+});
 el('relBtn').addEventListener('click', () => el('relBtn').classList.toggle('on', el('board').classList.toggle('show')));
 // Hover a leaderboard row for the standing word and trade gold, in the #tip style.
 let rowTip = -1, rowX = 0, rowY = 0;
@@ -889,10 +898,10 @@ function renderStats() {
   const st = (store.get() || {}).stats, tot = st && st.totals;
   if (!tot || !tot.games) {
     el('statsBody').innerHTML = '<p class="none">No games yet.</p>';
-    el('statsReset').hidden = true;
+    el('statsReset').disabled = true; // stays in the footer, greyed out
     return;
   }
-  el('statsReset').hidden = false;
+  el('statsReset').disabled = false;
   const pct = g => (g.games ? Math.round(g.wins / g.games * 100) : 0) + '%';
   const rows = (list, head) => `<table class="stbl"><tr><th>${head}</th><th>Games</th><th>Wins</th><th>Win %</th></tr>` +
     list.map(([name, g]) => `<tr><td>${esc(name)}</td><td>${g.games}</td><td>${g.wins}</td><td>${pct(g)}</td></tr>`).join('') + '</table>';

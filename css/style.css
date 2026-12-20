@@ -8,9 +8,17 @@
   --gold: #e0ab34;
   --btn: #26354d;
   --btn-hover: #34486a;
+  --st: env(safe-area-inset-top, 0px);
+  --sr: env(safe-area-inset-right, 0px);
+  --sb: env(safe-area-inset-bottom, 0px);
+  --sl: env(safe-area-inset-left, 0px);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 14px system-ui, sans-serif; }
+/* Game UI is not text: no selection, callout or tap flash. Buttons and panels use taps, not double-tap zoom (page pinch-zoom stays). */
+body { -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#mapSearch { -webkit-user-select: text; user-select: text; }
+button, .panel, #coach, #placeBar, .screen { touch-action: manipulation; }
 #map { position: fixed; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
 body.in-menu #map { cursor: default; }
 body.in-menu #hud, body.in-menu #side, body.in-menu #bottom, body.in-menu #build { display: none; }
@@ -23,7 +31,7 @@ button:hover { background: var(--btn-hover); }
 button.on { background: var(--gold); border-color: var(--gold); color: #141414; font-weight: 600; }
 .seg { display: flex; gap: 4px; }
 
-#hud { top: 10px; left: 10px; min-width: 230px; }
+#hud { top: calc(10px + var(--st)); left: calc(10px + var(--sl)); min-width: 230px; }
 .clock { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 #clock { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #clock.low { color: #ff7b6b; }
@@ -40,7 +48,7 @@ button.on { background: var(--gold); border-color: var(--gold); color: #141414; 
    Only their buttons take input. */
 #hud, #side, #bottom, #zoomctl, #build { pointer-events: none; }
 #side button, #bottom button, #zoomctl button, #build button { pointer-events: auto; }
-#zoomctl { bottom: 10px; left: 10px; display: flex; gap: 4px; padding: 6px; }
+#zoomctl { bottom: calc(10px + var(--sb)); left: calc(10px + var(--sl)); display: flex; gap: 4px; padding: 6px; }
 #zoomctl button { min-width: 34px; font-weight: 700; }
 body.in-menu #zoomctl { display: none; }
 #feed { display: flex; flex-direction: column; gap: 2px; font-size: 13px; max-width: 260px; }
@@ -50,7 +58,7 @@ body.in-menu #zoomctl { display: none; }
 #tip .r { display: flex; justify-content: space-between; gap: 16px; }
 #tip .r span:first-child { color: var(--dim); }
 
-#side { top: 10px; right: 10px; display: flex; flex-direction: column; gap: 8px; }
+#side { top: calc(10px + var(--st)); right: calc(10px + var(--sr)); display: flex; flex-direction: column; gap: 8px; }
 .side-row { display: flex; justify-content: space-between; gap: 8px; }
 #board { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #board td { padding: 1px 6px; white-space: nowrap; }
@@ -64,7 +72,7 @@ body.in-menu #zoomctl { display: none; }
 #board.rel tr.hov td { background: rgba(255,255,255,0.06); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
 
-#bottom { bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+#bottom { bottom: calc(10px + var(--sb)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 #shares button { font-variant-numeric: tabular-nums; }
 #shares button b { font-weight: 600; margin-left: 6px; }
 #hover { color: var(--dim); min-width: 150px; }
@@ -72,7 +80,7 @@ body.in-menu #zoomctl { display: none; }
 #goldRow #gold { color: var(--gold); font-weight: 600; }
 
 /* Build bar: right of the share bar on wide screens, above it on narrower ones. */
-#build { bottom: 10px; right: 10px; display: flex; gap: 4px; padding: 6px; }
+#build { bottom: calc(10px + var(--sb)); right: calc(10px + var(--sr)); display: flex; gap: 4px; padding: 6px; }
 #build button { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 8px; line-height: 1.15; text-align: left; }
 #build button .t { display: flex; flex-direction: column; }
 #build button .nm { font-size: 12px; }
@@ -84,29 +92,30 @@ body.in-menu #zoomctl { display: none; }
 
 #build button.on.poor { opacity: 0.75; }
 .bi { display: block; flex: none; }
-@media (max-width: 1359px) and (min-width: 701px) { #build { right: 50%; transform: translateX(50%); bottom: 64px; } }
+@media (max-width: 1359px) and (min-width: 701px) { #build { right: 50%; transform: translateX(50%); bottom: calc(64px + var(--sb)); } }
 
 /* Touch placing: Place / Cancel just above the bottom rows. */
-#placeBar { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: 64px; display: flex; gap: 8px; padding: 6px; white-space: nowrap; }
+#placeBar { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(64px + var(--sb)); display: flex; gap: 8px; padding: 6px; white-space: nowrap; }
 #placeBar[hidden] { display: none; }
 #placeBar button { min-width: 44px; min-height: 44px; padding: 0 16px; margin: 0; font-size: 14px; }
-@media (max-width: 1359px) and (min-width: 701px) { #placeBar { bottom: 124px; } }
-body.phone #placeBar { bottom: 60px; }
-body.phone.portrait #placeBar { bottom: 114px; left: 10px; right: 10px; transform: none; }
+@media (max-width: 1359px) and (min-width: 701px) { #placeBar { bottom: calc(124px + var(--sb)); } }
+body.phone #placeBar { bottom: calc(60px + var(--sb)); }
+body.phone.portrait #placeBar { bottom: calc(114px + var(--sb)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); transform: none; }
 body.phone.portrait #placeBar button { flex: 1; }
 body.placing #board.show, body.placing #coach { display: none; }
-#msg, #paused, #start { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(14, 21, 33, 0.92); padding: 8px 14px; border-radius: 6px; pointer-events: none; z-index: 5; }
-#msg, #paused { top: 56px; }
+#msg, #paused, #start { position: fixed; top: calc(14px + var(--st)); left: 50%; transform: translateX(-50%); background: rgba(14, 21, 33, 0.92); padding: 8px 14px; border-radius: 6px; pointer-events: none; z-index: 5; }
+#msg, #paused { top: calc(56px + var(--st)); }
 #start { font-weight: 600; color: var(--gold); }
 
-#coach { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 20px); background: rgba(14, 21, 33, 0.92); border: 1px solid var(--gold); padding: 8px 10px 8px 14px; border-radius: 6px; }
+#coach { position: fixed; top: calc(14px + var(--st)); left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 20px); background: rgba(14, 21, 33, 0.92); border: 1px solid var(--gold); padding: 8px 10px 8px 14px; border-radius: 6px; }
 #coach button { padding: 4px 10px; flex: none; }
 #coach button.primary { margin: 0; font-size: 14px; }
 .focus { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
 body.tutorial .clock { display: none; }
-.screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(8, 14, 24, 0.45); z-index: 10; }
-.card { background: var(--card); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 26px 30px; width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; gap: 8px; }
+.screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: max(16px, var(--st)) max(16px, var(--sr)) max(16px, var(--sb)) max(16px, var(--sl)); background: rgba(8, 14, 24, 0.45); z-index: 10; }
+.card { background: var(--card); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 26px 30px; width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; touch-action: pan-y pinch-zoom; overscroll-behavior: contain; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; gap: 8px; }
 .card.small { max-width: 360px; text-align: center; }
+.card > * { flex-shrink: 0; }
 .graph { display: block; width: 100%; height: 160px; }
 #takenBox ul { list-style: none; padding: 0; margin: 0 0 6px; max-height: 8.5em; overflow-y: auto; text-align: left; color: var(--dim); line-height: 1.4; }
 .card h1 { margin: 0; font-size: 40px; letter-spacing: 1px; }
@@ -198,10 +207,10 @@ body.phone #side, body.phone .side-row { display: contents; }
 body.phone #side button, body.phone #zoomctl button, body.phone #bottom button, body.phone #build button, body.phone #buildToggle { min-width: 44px; min-height: 44px; }
 body.phone #side button, body.phone #zoomctl button { position: fixed; width: var(--pw); height: 44px; padding: 0 4px; }
 body.phone #zoomctl button { position: static; }
-body.phone #zoomctl { display: flex; flex-direction: column; gap: 6px; padding: 0; background: none; border: 0; right: 10px; left: auto; bottom: auto; width: var(--pw); }
+body.phone #zoomctl { display: flex; flex-direction: column; gap: 6px; padding: 0; background: none; border: 0; right: calc(10px + var(--sr)); left: auto; bottom: auto; width: var(--pw); }
 
 /* Compact HUD: one line (clock, troops with the growth bar, gold); a tap opens the full list. */
-body.phone #hud { pointer-events: auto; cursor: pointer; top: 10px; left: 10px; min-width: 0; padding: 5px 10px; }
+body.phone #hud { pointer-events: auto; cursor: pointer; top: calc(10px + var(--st)); left: calc(10px + var(--sl)); min-width: 0; padding: 5px 10px; }
 body.phone #hud:not(.open) { display: grid; grid-template-columns: auto 1fr auto; column-gap: 12px; align-items: center; }
 body.phone #hud:not(.open) .clock { grid-column: 1; grid-row: 1 / span 2; border: 0; padding: 0; margin: 0; }
 body.phone #hud:not(.open) .label { display: none; }
@@ -219,54 +228,54 @@ body.phone #hud.open .bar { margin: 4px 0 6px; }
 body.phone #hud.open #attacks { display: block; }
 body.tutorial.phone #hud .clock { display: none; }
 
-body.phone #feed { position: fixed; top: 62px; left: 10px; font-size: 13px; }
+body.phone #feed { position: fixed; top: calc(62px + var(--st)); left: calc(10px + var(--sl)); font-size: 13px; }
 body.phone #feed div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.phone #hud.open ~ #side #feed, body.phone #board.show ~ #feed { display: none; }
-body.phone #msg, body.phone #paused, body.phone #start { top: 64px; max-width: calc(100% - 20px); text-align: center; }
+body.phone #msg, body.phone #paused, body.phone #start { top: calc(64px + var(--st)); max-width: calc(100% - 20px); text-align: center; }
 
 /* Bottom rows: shares, builds; no panel background so the buttons keep their size. */
-body.phone #bottom { transform: none; padding: 0; gap: 0; background: none; border: 0; bottom: 10px; left: 10px; width: auto; }
+body.phone #bottom { transform: none; padding: 0; gap: 0; background: none; border: 0; bottom: calc(10px + var(--sb)); left: calc(10px + var(--sl)); width: auto; }
 body.phone #shares { gap: 6px; }
 body.phone #shares button { padding: 0 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
 body.phone #shares button b { margin: 0; font-size: 12px; }
-body.phone #build { transform: none; padding: 0; gap: 6px; background: none; border: 0; left: auto; right: 10px; bottom: 10px; }
+body.phone #build { transform: none; padding: 0; gap: 6px; background: none; border: 0; left: auto; right: calc(10px + var(--sr)); bottom: calc(10px + var(--sb)); }
 body.phone #build button { flex-direction: column; justify-content: center; gap: 1px; padding: 2px; width: 44px; height: 44px; }
 body.phone #build button .nm { display: none; }
 body.phone #build button .t { align-items: center; }
-body.phone #buildToggle { position: fixed; right: 10px; bottom: 10px; width: var(--pw); height: 44px; padding: 0 4px; pointer-events: auto; }
+body.phone #buildToggle { position: fixed; right: calc(10px + var(--sr)); bottom: calc(10px + var(--sb)); width: var(--pw); height: 44px; padding: 0 4px; pointer-events: auto; }
 body.phone.fold #buildToggle { display: block; }
 body.phone.fold #build { display: none; }
-body.phone.fold #build.open { display: flex; right: auto; left: 10px; bottom: 60px; }
+body.phone.fold #build.open { display: flex; right: auto; left: calc(10px + var(--sl)); bottom: calc(60px + var(--sb)); }
 body.phone #coach { top: auto; }
 
 /* Portrait: top row (HUD, Menu), one right-hand column, two full-width rows at the bottom. */
-body.phone.portrait #hud { right: calc(var(--pw) + 20px); }
-body.phone.portrait #pauseBtn { top: 10px; right: 10px; }
-body.phone.portrait #pauseToggle { top: 60px; right: 10px; }
-body.phone.portrait #speedBtn { top: 110px; right: 10px; }
-body.phone.portrait #relBtn { top: 160px; right: 10px; }
-body.phone.portrait #zoomctl { top: 210px; }
-body.phone.portrait #bottom, body.phone.portrait #build { left: 10px; right: 10px; width: auto; }
+body.phone.portrait #hud { right: calc(var(--pw) + 20px + var(--sr)); }
+body.phone.portrait #pauseBtn { top: calc(10px + var(--st)); right: calc(10px + var(--sr)); }
+body.phone.portrait #pauseToggle { top: calc(60px + var(--st)); right: calc(10px + var(--sr)); }
+body.phone.portrait #speedBtn { top: calc(110px + var(--st)); right: calc(10px + var(--sr)); }
+body.phone.portrait #relBtn { top: calc(160px + var(--st)); right: calc(10px + var(--sr)); }
+body.phone.portrait #zoomctl { top: calc(210px + var(--st)); }
+body.phone.portrait #bottom, body.phone.portrait #build { left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); width: auto; }
 body.phone.portrait #bottom { display: block; }
 body.phone.portrait #shares { width: 100%; }
 body.phone.portrait #shares button { flex: 1; min-width: 0; }
-body.phone.portrait #build { bottom: 60px; }
+body.phone.portrait #build { bottom: calc(60px + var(--sb)); }
 body.phone.portrait #build button { flex: 1; width: auto; min-width: 0; }
-body.phone.portrait #board.show { left: 10px; right: auto; bottom: 116px; width: calc(100% - var(--pw) - 30px); box-sizing: border-box; }
+body.phone.portrait #board.show { left: calc(10px + var(--sl)); right: auto; bottom: calc(116px + var(--sb)); width: calc(100% - var(--pw) - 30px); box-sizing: border-box; }
 body.phone.portrait #feed { max-width: calc(100% - var(--pw) - 30px); }
-body.phone.portrait #coach { bottom: 120px; }
+body.phone.portrait #coach { bottom: calc(120px + var(--sb)); }
 
 /* Landscape: HUD top-left, Menu / Pause / Speed / Board top-right, zoom centred on the right edge, one bottom row. */
-body.phone.landscape #hud { right: auto; max-width: calc(100% - 4 * var(--pw) - 50px); }
+body.phone.landscape #hud { right: auto; max-width: calc(100% - 4 * var(--pw) - 50px - var(--sl) - var(--sr)); }
 body.phone.landscape #hud.open { width: 260px; }
-body.phone.landscape #relBtn { top: 10px; right: 10px; }
-body.phone.landscape #speedBtn { top: 10px; right: calc(var(--pw) + 16px); }
-body.phone.landscape #pauseToggle { top: 10px; right: calc(2 * var(--pw) + 22px); }
-body.phone.landscape #pauseBtn { top: 10px; right: calc(3 * var(--pw) + 28px); }
+body.phone.landscape #relBtn { top: calc(10px + var(--st)); right: calc(10px + var(--sr)); }
+body.phone.landscape #speedBtn { top: calc(10px + var(--st)); right: calc(var(--pw) + 16px + var(--sr)); }
+body.phone.landscape #pauseToggle { top: calc(10px + var(--st)); right: calc(2 * var(--pw) + 22px + var(--sr)); }
+body.phone.landscape #pauseBtn { top: calc(10px + var(--st)); right: calc(3 * var(--pw) + 28px + var(--sr)); }
 body.phone.landscape #zoomctl { top: 50%; transform: translateY(-50%); }
-body.phone.landscape #board.show { top: 60px; right: calc(var(--pw) + 20px); left: auto; bottom: auto; }
+body.phone.landscape #board.show { top: calc(60px + var(--st)); right: calc(var(--pw) + 20px + var(--sr)); left: auto; bottom: auto; }
 body.phone.landscape #feed { max-width: 40%; }
-body.phone.landscape #coach { bottom: 60px; }
+body.phone.landscape #coach { bottom: calc(60px + var(--sb)); }
 
 /* Leave the menu alone: the in-game panels stay hidden there. */
 body.phone.in-menu #hud, body.phone.in-menu #side, body.phone.in-menu #bottom, body.phone.in-menu #build, body.phone.in-menu #buildToggle, body.phone.in-menu #zoomctl { display: none; }
@@ -293,3 +302,35 @@ body.phone.in-menu #hud, body.phone.in-menu #side, body.phone.in-menu #bottom, b
   .how .bl { grid-template-columns: auto 1fr auto 1fr; gap: 6px 10px; }
 }
 @media (max-width: 360px) { #side button { padding: 4px 5px; font-size: 13px; } }
+
+/* How to play: touch controls on touch devices, the keyboard table elsewhere. */
+.how .touchkeys { display: none; }
+body.touch .how .touchkeys { display: grid; }
+body.touch .how .kbdkeys { display: none; }
+
+/* Phone menus: every control is a finger target (44 px), nothing scrolls sideways. */
+body.phone .screen button, body.phone .screen select, body.phone .screen [role=button], body.phone .screen input { min-height: 44px; min-width: 44px; }
+body.phone .screen .card { overflow-x: hidden; }
+body.phone #lineup button { width: 44px; padding: 3px 0; }
+body.phone #lineup .seg button { width: auto; flex: 1; padding: 5px 0; }
+body.phone .rule button { min-width: 56px; }
+body.phone #regions button { padding: 4px 12px; }
+body.phone #mapPick { padding: 6px; }
+body.phone .card.small { max-width: 400px; }
+/* Short phone (landscape): compact card, footer buttons side by side so the card never covers its own buttons. */
+@media (max-height: 420px) {
+  .screen { padding-top: max(8px, var(--st)); padding-bottom: max(8px, var(--sb)); }
+  body.phone .card { padding: 12px 16px; gap: 4px; }
+  body.phone .card h1 { font-size: 24px; }
+  body.phone .card h2 { margin-bottom: 2px; }
+  body.phone .card .sub, body.phone .card .credit, body.phone .card .note { display: none; }
+  body.phone .card h3 { margin: 6px 0 0; }
+  body.phone .card .foot { bottom: -12px; margin: 4px -16px -12px; padding: 6px 16px 8px; flex-direction: row; flex-wrap: wrap; gap: 4px 6px; }
+  body.phone .card .foot > * { flex: 1 1 28%; margin: 0; }
+  body.phone .card .foot > #summary { flex-basis: 100%; }
+  body.phone .card .foot > .links { flex: 3 1 60%; }
+  body.phone .card .foot > #summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.phone .card .foot #play { flex: 1 1 25%; }
+  body.phone .card .foot button.primary { padding: 4px; }
+}
+#statsReset:disabled { opacity: 0.45; cursor: default; }

@@ -65,7 +65,7 @@ class Renderer {
   resize() {
     // On a phone a resize or rotation keeps the CSS pixels per tile and the map point at the free area's centre.
     const keep = this.isPhone() && this.sized && this.fit ? this.view.scale / this.dpr : 0;
-    this.dpr = window.devicePixelRatio || 1;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     const r = this.canvas.getBoundingClientRect();
     this.canvas.width = Math.round(r.width * this.dpr);
     this.canvas.height = Math.round(r.height * this.dpr);
