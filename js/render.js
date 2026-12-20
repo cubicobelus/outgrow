@@ -1,5 +1,7 @@
 // Drawing: the map is painted one pixel per tile into a small canvas, then scaled up.
 
+const phoneStartTiles = 60; // phone: tiles across the free area's shorter side after the ease to your start
+
 class Renderer {
   constructor(canvas, game) {
     this.canvas = canvas;
@@ -16,6 +18,10 @@ class Renderer {
     this.view = { x: 0, y: 0, scale: 1 };
     this.cam = { zoom: 1, cx: game.w / 2, cy: game.h / 2 }; // zoom 1 = whole map fits
     this.goal = null;               // zoom the wheel is easing towards: { zoom, sx, sy }
+    this.free = null;               // phone: the part of the screen not under the HUD or bottom bars (CSS px, viewport)
+    this.touched = false;           // the player has zoomed or panned this match
+    this.ease = null;               // the one-off camera ease to the start (phone)
+    this.sized = false;
     this.arrows = new WeakMap();    // attack -> its front arrows, refreshed a few times a second
   }
 
@@ -37,12 +43,39 @@ class Renderer {
     d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
   }
 
+  isPhone() { return document.body.classList.contains('phone'); }
+
+  setFree(rect) { this.free = rect; }
+
+  // The part of the screen the map should fit in, in CSS pixels (viewport coordinates): the whole canvas on a
+  // desktop, the gap between the top row and the bottom rows on a phone.
+  freeArea() {
+    if (this.isPhone() && this.free) return this.free;
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  }
+
+  // Centre of the free area in canvas pixels.
+  centrePx() {
+    if (!this.isPhone() || !this.free) return { x: this.canvas.width / 2, y: this.canvas.height / 2 };
+    const r = this.canvas.getBoundingClientRect(), f = this.free;
+    return { x: (f.x - r.left + f.w / 2) * this.dpr, y: (f.y - r.top + f.h / 2) * this.dpr };
+  }
+
   resize() {
-    this.dpr = window.devicePixelRatio || 1;
+    // On a phone a resize or rotation keeps the CSS pixels per tile and the map point at the free area's centre.
+    const keep = this.isPhone() && this.sized && this.fit ? this.view.scale / this.dpr : 0;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     const r = this.canvas.getBoundingClientRect();
     this.canvas.width = Math.round(r.width * this.dpr);
     this.canvas.height = Math.round(r.height * this.dpr);
-    this.fit = Math.min(this.canvas.width / this.game.w, this.canvas.height / this.game.h);
+    if (this.isPhone() && this.free) {
+      this.fit = Math.min(this.free.w * this.dpr / this.game.w, this.free.h * this.dpr / this.game.h);
+    } else {
+      this.fit = Math.min(this.canvas.width / this.game.w, this.canvas.height / this.game.h);
+    }
+    if (keep) this.cam.zoom = keep * this.dpr / this.fit;
+    this.sized = true;
     this.updateView();
   }
 
@@ -57,7 +90,8 @@ class Renderer {
     // The view's centre may go anywhere on the map, so any tile can be dragged out from under the panels.
     c.cx = Math.max(0, Math.min(g.w, c.cx));
     c.cy = Math.max(0, Math.min(g.h, c.cy));
-    this.view = { scale, x: this.canvas.width / 2 - c.cx * scale, y: this.canvas.height / 2 - c.cy * scale };
+    const m = this.centrePx();
+    this.view = { scale, x: m.x - c.cx * scale, y: m.y - c.cy * scale };
   }
 
   // Sets the zoom, keeping the map point under screen position (sx, sy) in canvas pixels in place.
@@ -74,23 +108,49 @@ class Renderer {
   zoomAt(clientX, clientY, factor, smooth) {
     const r = this.canvas.getBoundingClientRect();
     const sx = (clientX - r.left) * this.dpr, sy = (clientY - r.top) * this.dpr;
+    this.userCam();
     if (!smooth) { this.goal = null; this.applyZoom(sx, sy, this.clampZoom(this.cam.zoom * factor)); return; }
     this.goal = { zoom: this.clampZoom((this.goal ? this.goal.zoom : this.cam.zoom) * factor), sx, sy };
   }
 
   zoomCentre(factor) {
-    const r = this.canvas.getBoundingClientRect();
-    this.zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor, true);
+    const f = this.freeArea();
+    this.zoomAt(f.x + f.w / 2, f.y + f.h / 2, factor, true);
   }
 
   // Whole map back in view.
   fitAll() {
+    this.userCam();
     this.goal = null;
     this.cam.zoom = 1; this.cam.cx = this.game.w / 2; this.cam.cy = this.game.h / 2;
     this.updateView();
   }
 
+  // The player moved the camera: a pending start ease is dropped, and none will run later this match.
+  userCam() { this.touched = true; this.ease = null; }
+
+  // Phone: eases once to the start tile with phoneStartTiles tiles across the free area's shorter side.
+  easeToStart(x, y) {
+    const f = this.freeArea(), css = Math.min(f.w, f.h) / phoneStartTiles;
+    this.goal = null;
+    this.ease = { t: 0, cx0: this.cam.cx, cy0: this.cam.cy, z0: this.cam.zoom, cx1: x + 0.5, cy1: y + 0.5,
+      z1: this.clampZoom(css * this.dpr / this.fit) };
+  }
+
+  stepEase(dt) {
+    const e = this.ease;
+    if (!e) return;
+    e.t = Math.min(1, e.t + dt / 0.6);
+    const k = e.t * e.t * (3 - 2 * e.t);
+    this.cam.cx = e.cx0 + (e.cx1 - e.cx0) * k;
+    this.cam.cy = e.cy0 + (e.cy1 - e.cy0) * k;
+    this.cam.zoom = e.z0 * Math.pow(e.z1 / e.z0, k);
+    this.updateView();
+    if (e.t >= 1) this.ease = null;
+  }
+
   stepZoom(dt) {
+    this.stepEase(dt);
     const gl = this.goal;
     if (!gl) return;
     const z = this.cam.zoom, k = 1 - Math.exp(-dt * 14);
@@ -99,6 +159,7 @@ class Renderer {
   }
 
   panBy(dx, dy) {
+    this.userCam();
     this.cam.cx -= dx * this.dpr / this.view.scale;
     this.cam.cy -= dy * this.dpr / this.view.scale;
     this.updateView();
@@ -182,7 +243,7 @@ class Renderer {
   // Everything the buildings add to the map: ore gems, siege rings, icons with build rings, port ships, splashes.
   // Building marker size in canvas pixels: readable at every zoom, never bigger than ~30 px.
   iconSize() {
-    const small = this.canvas.clientWidth < 700 ? 11 : 16; // phones: a small map, so smaller markers
+    const small = document.body.classList.contains('phone') ? 11 : 16; // phones: a small map, so smaller markers
     return Math.max(small * this.dpr, Math.min(30 * this.dpr, this.view.scale * 1.2));
   }
 
