@@ -1,7 +1,8 @@
 // Drawing: the map is painted one pixel per tile into a small canvas, then scaled up.
 
-const TEAM_COLORS = ['#4da3ff', '#ff5c5c', '#4cd07d', '#ffc94d']; // badge colours, the same in main.js
-const TEAM_LETTERS = ['A', 'B', 'C', 'D'];
+// Team games: each team's colour (the leaderboard square and the end graph) and name. Team 0 is always yours.
+const TEAM_COLORS = ['#4da3ff', '#ff5c5c', '#4cd07d', '#ffc94d'];
+const TEAM_NAMES = ['Blue', 'Red', 'Green', 'Gold'];
 const phoneStartTiles = 60; // phone: tiles across the free area's shorter side after the ease to your start
 
 class Renderer {
@@ -31,13 +32,18 @@ class Renderer {
     const g = this.game, d = this.image.data, o = g.owner[i];
     let c = TERRAIN[g.map.terrain[i]].color;
     if (o !== NEUTRAL) {
+      // Land is mostly its owner's colour with a little terrain showing through; borders are darker.
       const pc = g.players[o].color;
-      if (g.teamsOn ? this.teamEdge(i, o) : g.isBorder(i)) c = [pc[0] * 0.55, pc[1] * 0.55, pc[2] * 0.55];
-      else c = [pc[0] * 0.6 + c[0] * 0.4, pc[1] * 0.6 + c[1] * 0.4, pc[2] * 0.6 + c[2] * 0.4];
-      // Fresh ground shows pale and fills in to full colour as it firms up.
+      if (g.teamsOn ? this.teamEdge(i, o) : g.isBorder(i)) c = [pc[0] * 0.5, pc[1] * 0.5, pc[2] * 0.5];
+      else {
+        c = [pc[0] * 0.72 + c[0] * 0.28, pc[1] * 0.72 + c[1] * 0.28, pc[2] * 0.72 + c[2] * 0.28];
+        // Team games: a softer seam where teammates' land meets, so each player's land still shows.
+        if (g.teamsOn && g.isBorder(i)) c = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72];
+      }
+      // Fresh ground shows a little paler and fills in to full colour as it firms up.
       const f = g.freshness(i);
       if (f < 1) {
-        const a = 0.45 * (1 - f) / (1 - g.rules.freshWeak);
+        const a = 0.2 * (1 - f) / (1 - g.rules.freshWeak);
         c = [c[0] + (235 - c[0]) * a, c[1] + (235 - c[1]) * a, c[2] + (235 - c[2]) * a];
         this.fading.add(i);
       }
@@ -45,7 +51,7 @@ class Renderer {
     d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
   }
 
-  // Team games: a tile is on the edge of its team's country when a 4-neighbour is not its own team's land.
+  // Team games: a tile is on the edge of its team's land when a 4-neighbour is not its own team's land.
   teamEdge(i, o) {
     const g = this.game, n = g.neighbors(i);
     if (n.length < 4) return true;
@@ -238,8 +244,8 @@ class Renderer {
       ctx.lineWidth = size / 4;
       ctx.strokeStyle = 'rgba(0,0,0,0.6)';
       ctx.fillStyle = '#fff';
-      if (!l.main) { this.nameLabel(p, x, y, size); continue; }
-      this.nameLabel(p, x, y - size * 0.55, size);
+      if (!l.main) { this.nameLabel(p, x, y); continue; }
+      this.nameLabel(p, x, y - size * 0.55);
       ctx.font = `${size * 0.8}px system-ui, sans-serif`;
       ctx.strokeText(fmt(p.troops), x, y + size * 0.45);
       ctx.fillText(fmt(p.troops), x, y + size * 0.45);
@@ -251,23 +257,9 @@ class Renderer {
     this.drawBuildOverlay();
   }
 
-  // A player's name centred at (x, y); in team games a badge with the team letter sits before it.
-  nameLabel(p, x, y, size) {
-    const ctx = this.ctx;
-    if (!this.game.teamsOn) { ctx.strokeText(p.name, x, y); ctx.fillText(p.name, x, y); return; }
-    const bs = size * 0.95, gap = size * 0.25, nw = ctx.measureText(p.name).width, left = x - (bs + gap + nw) / 2;
-    const bx = left + bs / 2;
-    ctx.textAlign = 'left';
-    ctx.strokeText(p.name, left + bs + gap, y); ctx.fillText(p.name, left + bs + gap, y);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = TEAM_COLORS[p.team];
-    ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = Math.max(1.5, size / 8);
-    ctx.beginPath(); ctx.roundRect(bx - bs / 2, y - bs / 2, bs, bs, bs * 0.25); ctx.stroke(); ctx.fill();
-    ctx.fillStyle = '#0b1220';
-    ctx.font = `800 ${size * 0.72}px system-ui, sans-serif`;
-    ctx.fillText(TEAM_LETTERS[p.team], bx, y + size * 0.04);
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = size / 4;
-    ctx.font = `600 ${size}px system-ui, sans-serif`;
+  // A player's name centred at (x, y).
+  nameLabel(p, x, y) {
+    this.ctx.strokeText(p.name, x, y); this.ctx.fillText(p.name, x, y);
   }
 
   // Troop sends between teammates in flight: an arrow from the sender's border toward the receiver's land,

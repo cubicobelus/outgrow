@@ -19,9 +19,9 @@ const el = id => document.getElementById(id);
 // Mode 'teams' makes size v size: you and size-1 bot teammates against size bots, all of level tlevel ('mix' or a level key).
 const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', diplomacy: true, easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated', size: 3, tlevel: 'mix' };
 const TEAM_SIZES = [2, 3, 4, 5];
-// TEAM_LETTERS and TEAM_COLORS (the team badge) are in render.js
+// TEAM_NAMES and TEAM_COLORS are in render.js
 const teamsMode = () => setup.mode === 'teams';
-const badgeHtml = t => `<span class="tb" style="background:${TEAM_COLORS[t]}">${TEAM_LETTERS[t]}</span>`;
+const badgeHtml = t => `<span class="tb" style="background:${TEAM_COLORS[t]}"></span>`;
 // Lifetime stats live in the browser's localStorage under one key. Every access is guarded: when storage
 // is missing or throws (private window, some file:// setups) the game works the same, just without saving.
 const store = {
@@ -826,14 +826,14 @@ function updateHud() {
     return `<span class="rm" title="${game.relLabel(s)}"><i style="background:rgb(${c.map(Math.round)})"></i></span>`;
   };
   tradingNow = trading;
-  const row = (p, r) => `<tr data-p="${p.id}"${p === me || game.teamsOn ? ` class="${p === me ? 'me ' : ''}${game.teamsOn ? 'mem' : ''}"` : ''}><td class="rank">${r}</td><td>${game.teamsOn ? badgeHtml(p.team) : ''}<span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}</td>` +
+  const row = (p, r) => `<tr data-p="${p.id}"${p === me || game.teamsOn ? ` class="${p === me ? 'me ' : ''}${game.teamsOn ? 'mem' : ''}"` : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}</td>` +
     `<td>${(p.tiles / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(p.troops)}</td></tr>`;
   if (game.teamsOn) {
     // Each team's row first (land share, troops), then its living members; phones list only your own team's members.
     const teams = Array.from({ length: game.teamCount }, (_, t) => ({ t, land: game.teamLand(t), troops: alive.filter(p => p.team === t).reduce((a, p) => a + p.troops, 0) }))
       .sort((a, b) => b.land - a.land || a.t - b.t);
     el('board').classList.remove('rel');
-    el('board').innerHTML = teams.map((T, k) => `<tr class="team${T.t === me.team ? ' mine' : ''}"><td class="rank">${k + 1}</td><td>${badgeHtml(T.t)}Team ${TEAM_LETTERS[T.t]}</td>` +
+    el('board').innerHTML = teams.map((T, k) => `<tr class="team${T.t === me.team ? ' mine' : ''}"><td class="rank">${k + 1}</td><td>${badgeHtml(T.t)}${TEAM_NAMES[T.t]} team</td>` +
       `<td>${(T.land / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(T.troops)}</td></tr>` +
       (phoneUi && T.t !== me.team ? '' : alive.filter(p => p.team === T.t).map(p => row(p, '')).join(''))).join('');
     return;
@@ -938,7 +938,7 @@ function updateMapTip(tip) {
     row('Land', `${q.tiles} (${(q.tiles / game.landTiles * 100).toFixed(1)}%)`) +
     row('Troops per tile', (q.troops / Math.max(1, q.tiles)).toFixed(1)) +
     row('Fronts', `${game.frontCount(q.id)} / ${game.rules.maxFronts}`) + relRow(q) +
-    (game.teamsOn ? row('Team', `${TEAM_LETTERS[q.team]}${game.ally(game.human.id, q.id) && q !== game.human ? ` (net ${q.net || 0})` : ''}`) : '');
+    (game.teamsOn ? row('Team', `${TEAM_NAMES[q.team]}${game.ally(game.human.id, q.id) && q !== game.human ? ` (net ${q.net || 0})` : ''}`) : '');
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = Math.min(innerWidth - w - 8, m.x + 16) + 'px';

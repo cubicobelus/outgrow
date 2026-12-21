@@ -9,6 +9,10 @@ const PLAYER_COLORS = [
   [130, 40, 60], [250, 170, 150], [40, 110, 80], [170, 170, 60],
   [0, 225, 255], [0, 235, 110], [255, 30, 200], [200, 150, 255],
 ];
+// Team games (set in the constructor): you, your teammates, and every rival.
+const YOU_BLUE = [35, 115, 245];
+const MATE_BLUES = [[80, 195, 240], [55, 60, 175], [40, 165, 175], [125, 120, 235]];
+const RIVAL_REDS = [[225, 45, 45], [165, 25, 55], [240, 110, 130], [205, 60, 120], [135, 35, 25]];
 class Game {
   // lineup: bot type keys from BOT_TYPES, one per bot. rules: this match's settings over the
   // defaults in ECON (match length, fronts, fresh ground, luck ...); read as game.rules everywhere.
@@ -60,7 +64,17 @@ class Game {
     for (const p of this.players) p.team = this.teamsOn ? tm[p.id] : -1;
     this.teamCount = this.teamsOn ? Math.max(...tm) + 1 : 0;
     if (this.teamsOn) this.rules.relations = false; // no Diplomacy in team games
-    this.teamNetNext = 0;           // game time of the next once-a-second team trade pass
+    // Team games: your side in blues, every rival in reds; which rival is which comes from the shade, the
+    // border between players and the name. You are the strongest blue, so your land stands out from your mates'.
+    if (this.teamsOn) {
+      let b = 0, r = 0;
+      for (const p of this.players) {
+        if (p === this.human) p.color = YOU_BLUE;
+        else if (p.team === this.human.team) p.color = MATE_BLUES[b++ % MATE_BLUES.length];
+        else p.color = RIVAL_REDS[r++ % RIVAL_REDS.length];
+      }
+    }
+    this.teamNetNext = 0;          // game time of the next once-a-second team trade pass
     this.transfers = [];            // troop sends between teammates in flight: { from, to, troops, at, x, y, tx, ty }
     this.sendStats = { sent: 0, taken: 0, returned: 0, lost: 0 };
   }
