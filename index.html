@@ -70,15 +70,16 @@
 
 <div id="menu" class="screen">
   <div class="card">
-    <h1>Outgrow</h1>
-    <p class="sub">Grab land, outbuild your rivals, hold the most when the clock runs out.</p>
-    <h3>Map</h3>
-    <div id="mapRow"></div>
-    <p id="mapNote" class="note"></p>
-    <h3>Match</h3>
+    <div class="head"><h1>Outgrow</h1><p class="sub">Grab land, outbuild your rivals.</p></div>
+    <div class="maps">
+      <div class="maphead"><h3>Map</h3><span id="mapNote"></span></div>
+      <div id="mapRow"></div>
+    </div>
+    <div class="opts">
     <div id="oppMode" class="seg wide"><button data-mode="ffa">Free for all</button><button data-mode="teams">Teams</button></div>
     <div id="lineup"></div>
     <div class="rule" id="diplRule"><span class="name">Diplomacy<small>friends trade and mostly leave you be</small></span><button id="diplomacy" title="Diplomacy: standing with every player">On</button></div>
+    </div>
     <div class="foot">
       <button id="play" class="primary">Play</button>
       <div class="links"><button id="howBtn" class="ghost">How to play</button><button id="tutBtn" class="ghost">Tutorial</button><button id="statsBtn" class="ghost">Stats</button></div>

@@ -338,10 +338,15 @@ function renderSetup() {
   renderMapRow(total);
 }
 
-// The maps on the menu card: a few favourites, then All maps (the picker). A map picked there takes the last favourite's place.
-const MENU_MAPS = ['generated', 'random', 'world', 'europe', 'northamerica'];
+// The maps on the menu card: as many favourites as the screen has room for, then All maps (the picker).
+// A chosen map that is not among them takes the last one's place.
+const MENU_MAPS = ['generated', 'random', 'world', 'europe', 'northamerica', 'mediterranean', 'eastasia', 'africa', 'japan', 'caribbean', 'britishisles'];
+const menuMapCount = () => innerWidth >= 700 ? 11 : innerWidth < innerHeight && innerHeight >= 740 ? 8 : 5; // 700: the two-column card in style.css
+let mapRowCount = 0;
 function renderMapRow(total) {
-  const ids = MENU_MAPS.includes(setup.map) ? MENU_MAPS : [...MENU_MAPS.slice(0, -1), setup.map];
+  mapRowCount = menuMapCount();
+  const ids = MENU_MAPS.slice(0, mapRowCount);
+  if (!ids.includes(setup.map)) ids[ids.length - 1] = setup.map;
   const info = id => MAP_INFO.find(m => m.id === id);
   el('mapRow').innerHTML = ids.map(id => `<button class="mapTile${id === setup.map ? ' on' : ''}" data-map="${id}" title="${info(id).name}"><canvas></canvas><span class="tname">${info(id).name}</span></button>`).join('') +
     `<button id="mapPick" class="mapTile" title="Choose from all maps"><span class="more">${realMapIds().length}</span><span class="tname">All maps</span></button>`;
@@ -629,6 +634,7 @@ function pickMap(e) {
   if (!b) return;
   setup.map = b.dataset.map; setup.count = defaultBots(setup.map); renderSetup(); toMenu();
 }
+addEventListener('resize', () => { if (menuMapCount() !== mapRowCount) renderMapRow(botCount()); });
 el('mapRow').addEventListener('click', e => { if (e.target.closest('#mapPick')) openPicker(); else pickMap(e); });
 el('mapGrid').addEventListener('click', pickMap);
 el('pickerBack').addEventListener('click', () => showScreen('menu'));

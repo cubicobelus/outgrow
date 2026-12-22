@@ -116,7 +116,7 @@ body.placing #board.show, body.placing #coach { display: none; }
 #coach button.primary { margin: 0; font-size: 14px; }
 .focus { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
 body.tutorial .clock { display: none; }
-.screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: max(16px, var(--st)) max(16px, var(--sr)) max(16px, var(--sb)) max(16px, var(--sl)); background: rgba(8, 14, 24, 0.45); z-index: 10; }
+.screen { color-scheme: dark; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: max(16px, var(--st)) max(16px, var(--sr)) max(16px, var(--sb)) max(16px, var(--sl)); background: rgba(8, 14, 24, 0.45); z-index: 10; }
 .card { background: var(--card); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 26px 30px; width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; touch-action: pan-y pinch-zoom; overscroll-behavior: contain; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; gap: 8px; }
 .card.small { max-width: 360px; text-align: center; }
 .card > * { flex-shrink: 0; }
@@ -148,6 +148,7 @@ button.ghost:hover { background: var(--btn); }
 #lineup .seg button { width: auto; padding: 5px 0; }
 select { background: var(--btn); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; cursor: pointer; }
 #level { min-width: 140px; }
+select:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 #teamSize { margin-bottom: 4px; }
 /* Play stays in view at the bottom of the card however far it scrolls. */
 .card .foot { position: sticky; bottom: -26px; margin: 6px -30px -26px; padding: 8px 30px 22px; background: rgb(16, 24, 38); border-top: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 4px; }
@@ -156,6 +157,30 @@ select { background: var(--btn); color: var(--text); border: 1px solid var(--lin
 /* map picker */
 .mapTile canvas, .mapTile .more { display: block; border-radius: 4px; border: 1px solid var(--line); }
 #mapRow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#menu .card { gap: 10px; }
+#menu .sub { margin: 2px 0 0; }
+.maphead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.maphead h3 { margin: 0; }
+#mapNote { font-size: 12px; color: var(--dim); }
+.opts { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 699px) and (max-height: 739px) { #menu .sub, #menu .credit { display: none; } }
+/* Room for two columns: title, options and Play on the left, maps on the right. The columns scroll on their own if they
+   must, so Play is always in view. Narrower screens stack: title, maps, options, Play. */
+@media (min-width: 700px) {
+  #menu .card { display: grid; max-width: 860px; padding: 0; gap: 0; overflow: hidden; grid-template: "head maps" auto "opts maps" minmax(0, 1fr) "foot maps" auto / 310px minmax(0, 1fr); }
+  #menu .head { grid-area: head; padding: 24px 26px 12px; }
+  #menu .opts { grid-area: opts; padding: 0 26px; min-height: 0; overflow-y: auto; }
+  #menu .maps { grid-area: maps; padding: 26px; min-height: 0; overflow-y: auto; border-left: 1px solid rgba(255, 255, 255, 0.08); }
+  #menu .foot { grid-area: foot; position: static; margin: 0; padding: 12px 26px 18px; border-top: 0; background: none; }
+  #mapRow { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  body:not(.phone) #menu .card { min-height: min(440px, 100%); } /* the same height for Free for all and Teams */
+  body.phone #menu .card { padding: 0; }
+  body.phone #menu .head { padding: 10px 14px 4px; }
+  body.phone #menu .opts { padding: 0 14px; }
+  body.phone #menu .maps { padding: 12px 14px; }
+  body.phone #menu .foot { margin: 0; padding: 6px 14px 8px; }
+  body.phone #menu .foot > * { flex-basis: 100%; }
+}
 #mapRow .mapTile { padding: 5px 5px 4px; gap: 3px; }
 #mapRow .tname { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .mapTile .more { width: 100%; aspect-ratio: 96 / 56; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; color: var(--dim); }
@@ -178,7 +203,7 @@ select { background: var(--btn); color: var(--text); border: 1px solid var(--lin
 #stats td:last-child { text-align: right; font-weight: 600; }
 
 .card .links { display: flex; gap: 4px; }
-.card .links button { flex: 1; border-color: transparent; color: var(--dim); }
+.card .links button { flex: 1; white-space: nowrap; padding: 8px 4px; border-color: transparent; color: var(--dim); }
 .card .links button:hover { color: var(--text); }
 .card .credit { margin: 4px 0 0; text-align: center; font-size: 10px; letter-spacing: 0.2em; color: rgba(200, 210, 235, 0.45); user-select: none; }
 .stbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -331,9 +356,6 @@ body.phone .card.small { max-width: 400px; }
   .screen { padding-top: max(8px, var(--st)); padding-bottom: max(8px, var(--sb)); }
   body.phone .card { padding: 12px 16px; gap: 4px; }
   body.phone .card h1 { font-size: 24px; }
-  body.phone #menu .card { max-width: 640px; }
-  body.phone #menu .links button { white-space: nowrap; padding: 4px; }
-  body.phone #mapRow { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   body.phone .card h2 { margin-bottom: 2px; }
   body.phone .card .sub, body.phone .card .credit, body.phone .card .note { display: none; }
   body.phone .card h3 { margin: 6px 0 0; }
