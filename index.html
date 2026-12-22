@@ -73,15 +73,13 @@
     <h1>Outgrow</h1>
     <p class="sub">Grab land, outbuild your rivals, hold the most when the clock runs out.</p>
     <h3>Map</h3>
-    <button id="mapPick"><canvas id="mapPickThumb" width="96" height="56"></canvas><span class="info"><b id="mapPickName"></b><small id="mapPickBadge"></small></span><span class="change">Change</span></button>
-    <h3>Opponents</h3>
-    <div id="oppMode" class="seg wide"><button data-mode="mix">Default mix</button><button data-mode="one">One level</button><button data-mode="custom">Custom</button><button data-mode="teams">Teams</button></div>
+    <div id="mapRow"></div>
+    <p id="mapNote" class="note"></p>
+    <h3>Match</h3>
+    <div id="oppMode" class="seg wide"><button data-mode="ffa">Free for all</button><button data-mode="teams">Teams</button></div>
     <div id="lineup"></div>
-    <p id="oppNote" class="note"></p>
-    <h3 id="rulesH">Rules</h3>
-    <div class="rule" id="diplRule"><span class="name">Diplomacy<small>standing with every player; friends trade and leave you be</small></span><button id="diplomacy" title="Diplomacy: standing with every player">On</button></div>
+    <div class="rule" id="diplRule"><span class="name">Diplomacy<small>friends trade and mostly leave you be</small></span><button id="diplomacy" title="Diplomacy: standing with every player">On</button></div>
     <div class="foot">
-      <p id="summary"></p>
       <button id="play" class="primary">Play</button>
       <div class="links"><button id="howBtn" class="ghost">How to play</button><button id="tutBtn" class="ghost">Tutorial</button><button id="statsBtn" class="ghost">Stats</button></div>
       <p class="credit">A GAME BY CUBICOBELUS</p>
@@ -118,7 +116,7 @@
           <span data-icon="capital"></span><span><b>Capital</b> free, placed on your start: more troop cap and gold, and the land around it defends like a Fort. Lose it and you lose a quarter of your troops and half your gold; a new one is founded after a minute.</span>
         </div>
         <p class="dim">Pick a building, then click your land. Building on land taken in the last 20 seconds takes twice as long. <kbd>Esc</kbd> or a right click cancels. Hover a building to see its range; gold lines show trade.</p></section>
-      <section><h3>Diplomacy</h3><p>An optional rule, on by default (switch it off in Rules before you play). You have a <b>standing</b> with every player, shown as a bar by their name on the leaderboard. It grows on a quiet shared border and drops when either side attacks; friends of someone you attack think less of you. Friends trade with you (each, up to 3: +1 gold/s and 4% more troop cap) and mostly leave you alone. Hover a player on the board or the map to see your relation.</p></section>
+      <section><h3>Diplomacy</h3><p>An optional rule, on by default (switch it off in the menu before you play). You have a <b>standing</b> with every player, shown as a bar by their name on the leaderboard. It grows on a quiet shared border and drops when either side attacks; friends of someone you attack think less of you. Friends trade with you (each, up to 3: +1 gold/s and 4% more troop cap) and mostly leave you alone. Hover a player on the board or the map to see your relation.</p></section>
       <section><h3>Teams</h3><p>Pick <b>Teams</b> in the menu to play 2v2 up to 5v5 with bot teammates. Only the other team can be attacked. Your side is blue, you in the strongest blue, and every rival is red. <b>Tap or click a teammate whose land touches yours</b> to send them the chosen share of your troops (up to 2 sends at a time; they arrive after 2 seconds). Teammates whose land touches yours, joined together, <b>trade</b>: more gold and more troop cap for each one in your group (up to 3). The team with the most land wins: 80% together, the last team standing, or the most land when time runs out. Fall out and you can keep watching your team.</p></section>
       <section><h3>Terrain</h3>
         <div class="chips">

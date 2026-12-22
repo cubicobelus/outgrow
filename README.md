@@ -32,7 +32,7 @@ The game keeps your lifetime stats (team games counted apart, per team size) and
 - **Capital:** every player gets a free **Capital** (a star) on their start: +10% troop cap, +5 gold/s, and land within 3 tiles defends like a Fort. If it is taken the owner loses 25% of their troops and half their gold goes to the taker; a new one is founded after a minute.
 - **Diplomacy (optional rule, on by default):** you have a standing from -100 to 100 with every player, shown as a bar on the leaderboard. It grows on a quiet shared border, drops when either side attacks, and friends of someone you attack think less of you. Friendly neighbours trade with you (each, up to 3: +1 gold/s and 4% more troop cap) and bots mostly leave them alone (hover a player on the board or the map to see your relation; other players' trade routes are drawn faintly).
 - **Scroll** or pinch to zoom and drag to move the map. **Space** pauses, **Esc** opens the menu. 1x, 2x and 4x change the speed.
-- From the main menu you pick how many bots of each level to face (up to 19), and a map. A match lasts 15 minutes.
+- From the main menu you pick a map, free for all or teams, and how many bots to face (up to 19) at which level. A match lasts 15 minutes.
 
 You win by holding 80% of the land or outlasting every rival. Otherwise, when the clock runs out,
 whoever holds the most land wins.

@@ -16,8 +16,9 @@ const canvas = document.getElementById('map');
 const el = id => document.getElementById(id);
 // Opponents: mode 'mix' draws `count` bots by MIX, 'one' makes `count` bots of level `one`,
 // 'custom' uses the per-level counts.
+// 'ffa' remembers which of those three to go back to from Teams.
 // Mode 'teams' makes size v size: you and size-1 bot teammates against size bots, all of level tlevel ('mix' or a level key).
-const setup = { mode: 'mix', count: defaultBots('generated'), one: 'medium', diplomacy: true, easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated', size: 3, tlevel: 'mix' };
+const setup = { mode: 'mix', ffa: 'mix', count: defaultBots('generated'), one: 'medium', diplomacy: true, easy: 3, medium: 3, hard: 2, expert: 2, map: 'generated', size: 3, tlevel: 'mix' };
 const TEAM_SIZES = [2, 3, 4, 5];
 // TEAM_NAMES and TEAM_COLORS are in render.js
 const teamsMode = () => setup.mode === 'teams';
@@ -319,37 +320,34 @@ function openPicker() {
 
 function renderSetup() {
   const total = botCount();
-  document.querySelectorAll('#oppMode button').forEach(b => b.classList.toggle('on', b.dataset.mode === setup.mode));
   const tm = teamsMode();
-  el('diplRule').hidden = tm; el('rulesH').hidden = tm;
-  if (tm) {
-    el('lineup').innerHTML =
-      `<div class="seg wide" id="teamSize">${TEAM_SIZES.map(n => `<button data-size="${n}" class="${n === setup.size ? 'on' : ''}">${n}v${n}</button>`).join('')}</div>` +
-      `<div class="seg wide" id="oneLevel">${[['mix', 'Mix'], ...LEVELS].map(([key, name]) => `<button data-tlevel="${key}" class="${key === setup.tlevel ? 'on' : ''}">${name}</button>`).join('')}</div>`;
-  } else if (setup.mode === 'custom') {
-    el('lineup').innerHTML = LEVELS.map(([key, name, note]) =>
-      `<div class="lv"><span class="name">${name}<small>${note}</small></span>` +
-      counter(key, setup[key], total <= 1 ? setup[key] : 0, total >= MAX_BOTS ? setup[key] : MAX_BOTS) + '</div>').join('');
-  } else {
-    el('lineup').innerHTML = (setup.mode === 'one'
-      ? `<div class="seg wide" id="oneLevel">${LEVELS.map(([key, name]) => `<button data-one="${key}" class="${key === setup.one ? 'on' : ''}">${name}</button>`).join('')}</div>`
-      : '') + `<div class="lv"><span class="name">Bots</span>${counter('count', setup.count, 1, MAX_BOTS)}</div>`;
-  }
-  const [, oneName, oneNote] = LEVELS.find(([k]) => k === setup.one);
-  el('oppNote').textContent = tm ? `You and ${setup.size - 1} bot teammate${setup.size > 2 ? 's' : ''} against ${setup.size} bots. Hold 80% of the land together, or the most when time runs out.`
-    : setup.mode === 'mix' ? 'Each bot is drawn at random: 4 Easy to 3 Medium to 2 Hard to 1 Expert, on average.'
-    : setup.mode === 'one' ? `${oneName} bots: ${oneNote}.` : '';
-  el('oppNote').hidden = setup.mode === 'custom' && !tm;
-  const info = MAP_INFO.find(m => m.id === setup.map);
-  drawThumb(el('mapPickThumb'), setup.map);
-  el('mapPickName').textContent = info.name;
-  el('mapPickBadge').textContent = mapBadge(setup.map);
-  const mapName = setup.map === 'generated' ? 'Generated map' : setup.map === 'random' ? 'Random real map' : info.name;
-  const who = setup.mode === 'mix' ? 'default mix' : setup.mode === 'one' ? `all ${setup.one}` : 'custom';
+  document.querySelectorAll('#oppMode button').forEach(b => b.classList.toggle('on', (b.dataset.mode === 'teams') === tm));
+  el('diplRule').hidden = tm;
   el('diplomacy').classList.toggle('on', setup.diplomacy);
   el('diplomacy').textContent = setup.diplomacy ? 'On' : 'Off';
-  if (tm) el('summary').textContent = `${setup.size}v${setup.size} \u00b7 ${setup.tlevel === 'mix' ? 'Mix' : LEVELS.find(l => l[0] === setup.tlevel)[1]} \u00b7 ${mapName}`;
-  else el('summary').textContent = `${mapName}${setup.map === 'random' ? '' : ` (${sizeClass(mapLand(setup.map))})`}, ${total + 1} players, ${who}${setup.diplomacy ? ', diplomacy' : ''}`;
+  // The level list: one entry for the default mix, one per level, and (free for all only) counts of your own.
+  const level = tm ? setup.tlevel : setup.mode === 'one' ? setup.one : setup.mode;
+  const levels = [['mix', 'Mix of levels'], ...LEVELS, ...(tm ? [] : [['custom', 'Custom']])];
+  const row = (name, control) => `<div class="lv"><span class="name">${name}</span>${control}</div>`;
+  el('lineup').innerHTML =
+    (tm ? `<div class="seg wide" id="teamSize">${TEAM_SIZES.map(n => `<button data-size="${n}" class="${n === setup.size ? 'on' : ''}">${n}v${n}</button>`).join('')}</div>`
+      : setup.mode === 'custom' ? '' : row('Bots', counter('count', setup.count, 1, MAX_BOTS))) +
+    row('Bot level', `<select id="level" aria-label="Bot level">${levels.map(([key, name]) => `<option value="${key}"${key === level ? ' selected' : ''}>${name}</option>`).join('')}</select>`) +
+    (setup.mode === 'custom' ? LEVELS.map(([key, name, note]) => row(`${name}<small>${note}</small>`,
+      counter(key, setup[key], total <= 1 ? setup[key] : 0, total >= MAX_BOTS ? setup[key] : MAX_BOTS))).join('') : '');
+  renderMapRow(total);
+}
+
+// The maps on the menu card: a few favourites, then All maps (the picker). A map picked there takes the last favourite's place.
+const MENU_MAPS = ['generated', 'random', 'world', 'europe', 'northamerica'];
+function renderMapRow(total) {
+  const ids = MENU_MAPS.includes(setup.map) ? MENU_MAPS : [...MENU_MAPS.slice(0, -1), setup.map];
+  const info = id => MAP_INFO.find(m => m.id === id);
+  el('mapRow').innerHTML = ids.map(id => `<button class="mapTile${id === setup.map ? ' on' : ''}" data-map="${id}" title="${info(id).name}"><canvas></canvas><span class="tname">${info(id).name}</span></button>`).join('') +
+    `<button id="mapPick" class="mapTile" title="Choose from all maps"><span class="more">${realMapIds().length}</span><span class="tname">All maps</span></button>`;
+  el('mapRow').querySelectorAll('[data-map]').forEach(b => drawThumb(b.querySelector('canvas'), b.dataset.map));
+  const note = info(setup.map).note;
+  el('mapNote').textContent = [setup.map === 'random' ? '' : sizeClass(mapLand(setup.map)), `${total + 1} players`, note].filter(Boolean).join(' \u00b7 ');
 }
 
 // ---- building ----
@@ -607,27 +605,35 @@ window.addEventListener('keydown', e => {
   else if (e.key === ' ' && !ended) { paused = !paused; e.preventDefault(); }
 });
 
-el('oppMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setup.mode = b.dataset.mode; renderSetup(); } });
+el('oppMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.dataset.mode === 'teams') !== teamsMode()) { setup.mode = b.dataset.mode === 'teams' ? 'teams' : setup.ffa; renderSetup(); } });
 el('lineup').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.one) setup.one = b.dataset.one;
-  else if (b.dataset.size) setup.size = +b.dataset.size;
-  else if (b.dataset.tlevel) setup.tlevel = b.dataset.tlevel;
+  if (b.dataset.size) setup.size = +b.dataset.size;
   else setup[b.dataset.key] += +b.dataset.d;
   renderSetup();
 });
+el('lineup').addEventListener('change', e => {
+  if (e.target.id !== 'level') return;
+  const v = e.target.value;
+  if (teamsMode()) setup.tlevel = v;
+  else if (v === 'mix' || v === 'custom') setup.mode = setup.ffa = v;
+  else { setup.mode = setup.ffa = 'one'; setup.one = v; }
+  renderSetup();
+  el('level').focus();
+});
 el('diplomacy').addEventListener('click', () => { setup.diplomacy = !setup.diplomacy; renderSetup(); });
 // Picking a map also swaps the match behind the menu, as a preview.
-el('mapPick').addEventListener('click', openPicker);
+function pickMap(e) {
+  const b = e.target.closest('[data-map]');
+  if (!b) return;
+  setup.map = b.dataset.map; setup.count = defaultBots(setup.map); renderSetup(); toMenu();
+}
+el('mapRow').addEventListener('click', e => { if (e.target.closest('#mapPick')) openPicker(); else pickMap(e); });
+el('mapGrid').addEventListener('click', pickMap);
 el('pickerBack').addEventListener('click', () => showScreen('menu'));
 el('mapSearch').addEventListener('input', renderPicker);
 el('regions').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { pickerRegion = b.dataset.region; renderPicker(); } });
-el('mapGrid').addEventListener('click', e => {
-  const b = e.target.closest('.mapTile');
-  if (!b) return;
-  setup.map = b.dataset.map; setup.count = defaultBots(setup.map); renderSetup(); toMenu();
-});
 el('build').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
