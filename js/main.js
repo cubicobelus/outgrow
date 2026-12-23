@@ -41,6 +41,7 @@ let msgTimer = 0, ended = false, watching = false, howFrom = 'menu';
 let outShown = false, outCard = false, teamRecorded = false, teamOver = false; // team games: the "You're out" card has been shown / the result was recorded
 let sendsSeen = new Set(); // team sends to the human still in flight, to announce their arrival
 let warned = new Set(); // attacks and boats on the human already announced
+let goalSaid = new Set(); // players or teams already announced as near the win, and 'time' for the last minute
 let lastPhase = null; // the phase seen last frame, to catch the start window ending
 
 // The default mix is drawn from the match seed, so ?seed= replays the same opponents.
@@ -103,7 +104,7 @@ function load(lineup, human) {
   measureFree();
   renderer.resize();
   lastPhase = game.phase;
-  ended = false; watching = false; paused = false; acc = 0; warned = new Set();
+  ended = false; watching = false; paused = false; acc = 0; warned = new Set(); goalSaid = new Set();
   outShown = false; outCard = false; sendsSeen = new Set(); teamRecorded = false; teamOver = false;
   document.body.classList.toggle('teams', game.teamsOn);
   el('board').classList.remove('show'); el('relBtn').classList.remove('on');
@@ -1196,6 +1197,28 @@ function warnIncoming() {
   }
 }
 
+// Says once when a player (or a team) nears the share of land that wins, and once when a minute is left.
+const NEAR_WIN = 0.15; // this far below winShare counts as near
+function warnGoal() {
+  const R = game.rules, me = game.human;
+  if (game.phase !== 'play' || game.freeplay) return;
+  const sides = game.teamsOn
+    ? Array.from({ length: game.teamCount }, (_, t) => ({ key: t, mine: t === me.team, name: `${TEAM_NAMES[t]} team`, you: 'Your team', verb: 'holds', land: game.teamLand(t) }))
+    : game.players.filter(p => p.alive && p.spawned).map(p => ({ key: p.id, mine: p === me, name: p.name, you: 'You', verb: 'hold', land: p.tiles }));
+  const pct = s => Math.floor(s.land / game.landTiles * 100);
+  const who = s => (s.mine ? `${s.you} ${s.verb}` : `${s.name} holds`);
+  for (const s of sides) {
+    if (s.land < game.landTiles * (R.winShare - NEAR_WIN) || goalSaid.has(s.key)) continue;
+    goalSaid.add(s.key);
+    showMsg(`${who(s)} ${pct(s)}% of the land. ${Math.round(R.winShare * 100)}% wins the match.`, 5);
+  }
+  if (R.matchTime - game.time <= 60 && !goalSaid.has('time')) {
+    goalSaid.add('time');
+    const top = sides.reduce((a, b) => (b.land > a.land ? b : a));
+    showMsg(`One minute left, most land wins. ${who(top)} the most, ${pct(top)}%.`, 5);
+  }
+}
+
 // Team games: a short toast when a teammate's send reaches you.
 function watchSends() {
   const me = game.human;
@@ -1231,6 +1254,7 @@ function frame(now) {
     if (mode === 'menu') {
       if (game.winner()) load(game.players.filter(p => p.isBot).map(p => p.botType), false);
     } else {
+      if (!tutorial) warnGoal();
       warnIncoming();
       if (game.teamsOn) watchSends();
     }
