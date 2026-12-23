@@ -218,6 +218,7 @@ function skipTutorial() {
 
 // The rival is out: the match is over, said on the same card a real match ends with.
 function showTutorialEnd() {
+  sound.play('win');
   endLayout(false);
   const built = game.buildings.some(b => b.owner === game.human.id);
   // `tutorial` stays set until the card is left, so the normal end screen and the stats stay out of it.
@@ -484,6 +485,7 @@ function buildAt(i) {
     return;
   }
   game.build(me, kind, i);
+  sound.play('build');
   setArmed(null);
 }
 
@@ -558,7 +560,8 @@ function clickTile(clientX, clientY, touch) {
   // Land on a landmass we already hold a piece of, and a player we touch, is attacked over land from
   // anywhere on it; otherwise land that connects to ours is attacked over land; anything else needs a boat.
   if ((game.ownsOnLandmass(me, game.map.landId[i]) && game.touches(me.id, target)) || game.reachableByLand(me, i)) {
-    if (!game.launchAttack(me, target, troops)) showMsg(game.frontCount(me.id) >= game.rules.maxFronts ? `All ${game.rules.maxFronts} fronts are busy.` : tutorial && !game.touches(me.id, target) ? 'Grow until you touch that land first.' : 'Not enough troops to attack.', 2);
+    if (game.launchAttack(me, target, troops)) sound.play('attack');
+    else showMsg(game.frontCount(me.id) >= game.rules.maxFronts ? `All ${game.rules.maxFronts} fronts are busy.` : tutorial && !game.touches(me.id, target) ? 'Grow until you touch that land first.' : 'Not enough troops to attack.', 2);
     return;
   }
   if (game.boats.filter(b => b.owner === me.id).length >= game.rules.maxBoats) {
@@ -567,7 +570,7 @@ function clickTile(clientX, clientY, touch) {
     showMsg('You need a coast to send boats.', 2);
   } else if (!game.sendBoat(me, target, game.map.landId[i], troops, i)) {
     showMsg('No way to reach that by land or sea.', 2);
-  }
+  } else sound.play('attack');
 }
 
 // Pointer input: a tap or click acts on a tile, a drag pans, two fingers pinch to zoom.
@@ -732,6 +735,11 @@ el('play').addEventListener('click', startMatch);
 el('tutBtn').addEventListener('click', startTutorial);
 el('coachSkip').addEventListener('click', skipTutorial);
 el('howBtn').addEventListener('click', () => { howFrom = 'menu'; showScreen('how'); });
+for (const t of ['click', 'keydown']) addEventListener(t, () => sound.unlock(), true);
+el('soundBtn').addEventListener('click', () => {
+  sound.setMuted(!sound.muted);
+  el('soundBtn').textContent = `Sound: ${sound.muted ? 'off' : 'on'}`;
+});
 el('pauseHow').addEventListener('click', () => { howFrom = 'pause'; showScreen('how'); });
 el('statsBtn').addEventListener('click', () => { renderStats(); showScreen('statsScreen'); });
 el('statsBack').addEventListener('click', () => showScreen('menu'));
@@ -1102,6 +1110,7 @@ function renderStats() {
 // Team games: the card for a player who has fallen while their team still stands.
 function showOut() {
   ended = true; outShown = true; outCard = true;
+  sound.play('lose');
   endLayout(false);
   const me = game.human;
   el('endNote').hidden = true;
@@ -1142,6 +1151,7 @@ function endReason() {
 }
 
 function showEnd(result) {
+  sound.play(result === 'win' ? 'win' : 'lose');
   ended = true; outCard = false;
   endLayout(true);
   if (!game.recorded) { game.recorded = true; recordMatch(result); }
@@ -1239,6 +1249,7 @@ function warnIncoming() {
     if (warned.has(x)) continue;
     warned.set(x, ALARM_TIME);
     alarmFor = x;
+    sound.play('alarm');
     el('hud').classList.remove('hit'); void el('hud').offsetWidth; el('hud').classList.add('hit');
   }
 }

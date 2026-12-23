@@ -75,6 +75,7 @@ Plain scripts with no modules: they share globals, and `index.html` loads them i
 | `js/bots.js` | Bot decisions for the four levels |
 | `js/tutorial.js` | The tutorial match |
 | `js/render.js` | Drawing the map, buildings and effects on the canvas |
+| `js/sound.js` | The few sounds, made in the browser |
 | `js/main.js` | Menus, input, HUD, saved stats and the main loop |
 | `css/style.css` | Styles |
 
