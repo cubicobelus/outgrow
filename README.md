@@ -24,12 +24,12 @@ The game keeps your lifetime stats (team games counted apart, per team size), yo
 - Open plains and desert are cheapest and fastest. Forest and tundra, then hills, then mountains cost more, slow attacks down and help defenders.
   Open land next to a rival costs extra, and land someone owns costs more the more troops they hold per tile.
 - **Gold and buildings:** your land earns gold. Pick a building in the build bar or by its key, then click your own land:
-  **City** (**C**, more troop cap and gold), **Fort** (**F**, your land nearby costs attackers more), **Mine** (**M**, gold, only on ore gems),
+  **City** (**C**, more troop cap and gold), **Fort** (**F**, a wall: your land within 5 tiles costs attackers 5 times more and falls slower), **Mine** (**M**, gold, only on ore gems),
   **Port** (**P**, gold, more with other ports on the same sea; its warship guards the coast near it, fights enemy warships and wears down boats; your boats sail from it), **Siege camp** (**S**, enemy land nearby
   defends weakly for a while) or **Barracks** (**B**, adds troops every second, never past your cap). Building on land you took in the last
   20 seconds takes twice as long. Each copy of a building costs more than the last. A Fort or Siege camp is lost if its tile is taken;
   the others change hands with it. **Esc** or a right click cancels.
-- **Capital:** every player gets a free **Capital** (a star) on their start: +10% troop cap, +5 gold/s, and land within 3 tiles defends like a Fort. If it is taken the owner loses 25% of their troops and half their gold goes to the taker; a new one is founded after a minute.
+- **Capital:** every player gets a free **Capital** (a star) on their start: +10% troop cap, +5 gold/s, and land within 3 tiles costs attackers 60% more. If it is taken the owner loses 25% of their troops and half their gold goes to the taker; a new one is founded after a minute.
 - **Diplomacy (optional rule, on by default):** you have a standing from -100 to 100 with every player, shown as a bar on the leaderboard. It grows on a quiet shared border, drops when either side attacks, and friends of someone you attack think less of you. Friendly neighbours trade with you (each, up to 3: +1 gold/s and 4% more troop cap) and bots mostly leave them alone (hover a player on the board or the map to see your relation; other players' trade routes are drawn faintly).
 - **Scroll** or pinch to zoom and drag to move the map. **Space** pauses, **Esc** opens the menu. 1x, 2x and 4x change the speed.
 - From the main menu you pick a map, free for all or teams, and how many bots to face (up to 19) at which level. A match lasts 15 minutes.

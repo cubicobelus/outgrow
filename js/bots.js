@@ -360,10 +360,10 @@ function botBuild(game, p) {
   }
 
   // Capital guard (Medium and up): a Capital within CAPITAL_WORRY tiles of enemy land and no Fort of ours
-  // within fortRadius of it: a Fort between the Capital and the nearest enemy comes first.
+  // within 6 tiles of it: a Fort between the Capital and the nearest enemy comes first.
   if (R.capital && afford('fort', true)) {
     const cap = game.capitalOf(p);
-    if (cap && !game.buildings.some(f => f.kind === 'fort' && f.owner === p.id && (f.x - cap.x) ** 2 + (f.y - cap.y) ** 2 < R.fortRadius ** 2) && tryOn('fort', capitalFortSpots(game, p, cap))) return;
+    if (cap && !game.buildings.some(f => f.kind === 'fort' && f.owner === p.id && (f.x - cap.x) ** 2 + (f.y - cap.y) ** 2 <= 36) && tryOn('fort', capitalFortSpots(game, p, cap))) return;
   }
 
   if (afford('mine')) {

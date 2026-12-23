@@ -319,7 +319,7 @@ check('buildings: a Fort raises attack cost near it, not past the radius, and di
     g.build(b, 'fort', fort); const building = g.tileCost(near, 1, 0);
     steps(g, 5.5); calm(g);
     const c1 = [g.tileCost(near, 1, 0), g.tileCost(edge, 1, 0), g.tileCost(out, 1, 0)];
-    const d = 3, want = 1 + 0.6 * (1 - d / 6);
+    const want = 1 + g.rules.fortBoost;
     g.setOwner(fort, 0);
     return { c0, c1, building, want, gone: g.buildingAt(fort) === null, n: g.buildings.length, d6: Math.hypot(out % g.w - fort % g.w, Math.floor(out / g.w) - Math.floor(fort / g.w)) };
   })()`);
@@ -328,6 +328,26 @@ check('buildings: a Fort raises attack cost near it, not past the radius, and di
   assert(r.c1[1] > r.c0[1] && r.c1[2] === r.c0[2], 'edge/out: ' + r.c1 + ' vs ' + r.c0 + ' (out is ' + r.d6.toFixed(1) + ' tiles away)');
   assert(r.gone && r.n === 0, 'fort not destroyed on capture');
   return 'x' + (r.c1[0] / r.c0[0]).toFixed(2) + ' at 3 tiles';
+});
+
+check('buildings: an attack falls behind at a Fort and a Siege camp opens it again', () => {
+  const r = rb(`(function () {
+    // The same attack on the same land, with nothing, a Fort, and a Fort under a Siege camp: seconds until the Fort's tile falls.
+    const go = (fort, siege) => {
+      const g = duel(), h = g.players[0], b = g.players[1], at = T(g, g.cx + 6, g.cy);
+      disc(g, b, g.cx + 6, g.cy, 7); g.time += 30; b.passive = true;
+      if (fort) g.build(b, 'fort', at);
+      if (siege) g.build(h, 'siege', T(g, g.cx - 2, g.cy));
+      steps(g, 5.5); h.troops = 40000; b.troops = 1000;
+      const t0 = g.time; g.launchAttack(h, 1, 30000);
+      while (g.owner[at] !== 0 && g.time - t0 < 30) g.step();
+      return +(g.time - t0).toFixed(1);
+    };
+    return { open: go(false, false), fort: go(true, false), siege: go(true, true) };
+  })()`);
+  assert(r.fort > 2 * r.open, 'the Fort did not slow the attack: ' + JSON.stringify(r));
+  assert(r.siege < r.fort, 'the Siege camp did not help: ' + JSON.stringify(r));
+  return JSON.stringify(r);
 });
 
 check('buildings: a Siege camp makes enemy tiles fresh for its owner only, mutes forts in range, expires when its time is up', () => {
@@ -905,7 +925,7 @@ check('capital: capOf adds capitalCap and goldRateOf capitalGold; canBuild refus
   assert(r.again === false, 'second capital for one player');
   return 'x' + (r.c1 / r.c0).toFixed(2) + ' cap, +' + (r.r1 - r.r0) + ' gold/s';
 });
-check('capital: land within capitalGuard costs attackers like a full-strength Fort, not beyond; a Siege camp cancels it', () => {
+check('capital: land within capitalGuard costs attackers more, not beyond; a Siege camp cancels it', () => {
   const r = rb(`(function () {
     const g = duel(), h = g.players[0], b = g.players[1], cx = g.cx, cy = g.cy;
     const near = T(g, cx + 6, cy), edge = T(g, cx + 5, cy + 0), far = T(g, cx + 1, cy);
@@ -914,7 +934,7 @@ check('capital: land within capitalGuard costs attackers like a full-strength Fo
     const c1 = [near, far].map(t => g.tileCost(t, 1, 0));
     g.build(h, 'siege', T(g, cx - 1, cy)); steps(g, 5.5); calm(g);
     const c2 = g.tileCost(near, 1, 0);
-    return { c0, c1, c2, boost: g.rules.fortBoost };
+    return { c0, c1, c2, boost: g.rules.capitalBoost };
   })()`);
   assert(Math.abs(r.c1[0] / r.c0[0] - (1 + r.boost)) < 1e-9, 'near ratio ' + r.c1[0] / r.c0[0]);
   assert(r.c1[1] === r.c0[1], 'far tile changed ' + r.c1[1] + ' vs ' + r.c0[1]);

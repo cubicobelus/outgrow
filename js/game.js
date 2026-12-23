@@ -645,7 +645,13 @@ class Game {
       // fill in before the line pushes deeper. Rough ground slows the whole line and costs more.
       let sumMult = 0;
       const cand = [];
-      for (const [i, c] of counts) { sumMult += TERRAIN[this.map.terrain[i]].mult; cand.push([i, c + this.rand() * 0.6]); }
+      const forts = this.rules.fortHold && this.buildings.some(b => b.kind === 'fort' && b.done && b.owner === def.id);
+      for (const [i, c] of counts) {
+        // Behind a Fort's wall most tiles hold this tick, and the line moves on elsewhere.
+        if (forts) { const f = this.fortFactor(i, def.id, attacker.id, true); if (f > 1 && this.rand() * f > 1) continue; }
+        sumMult += TERRAIN[this.map.terrain[i]].mult; cand.push([i, c + this.rand() * 0.6]);
+      }
+      if (!cand.length) return true;
       const n = Math.max(1, Math.round(cand.length * this.rules.spreadFrac * speed * 1.15 / Math.pow(sumMult / cand.length, 1.3) + this.rand() - 0.5));
       cand.sort((p, q) => q[1] - p[1]);
       pick = cand.slice(0, n).map(x => x[0]);
@@ -1093,16 +1099,15 @@ class Game {
     return false;
   }
 
-  // Multiplier on the cost of the defender's tile i from the strongest finished Fort of the defender.
-  fortFactor(i, target, attacker) {
+  // Multiplier on the cost of the defender's tile i from its strongest finished Fort or Capital near enough (fortsOnly: Forts alone).
+  fortFactor(i, target, attacker, fortsOnly = false) {
     const R = this.rules, x = i % this.w, y = (i - x) / this.w;
     let best = 0, sieges = null;
     for (const b of this.buildings) {
-      if ((b.kind !== 'fort' && b.kind !== 'capital') || !b.done || b.owner !== target) continue;
-      const d = Math.sqrt((b.x - x) ** 2 + (b.y - y) ** 2);
-      // A Capital guards like a Fort at full strength (no fade) within capitalGuard tiles.
-      if (b.kind === 'capital' ? d > R.capitalGuard : d >= R.fortRadius) continue;
-      const boost = b.kind === 'capital' ? R.fortBoost : R.fortBoost * (1 - d / R.fortRadius);
+      if ((b.kind !== 'fort' && (fortsOnly || b.kind !== 'capital')) || !b.done || b.owner !== target) continue;
+      const cap = b.kind === 'capital', r = cap ? R.capitalGuard : R.fortRadius;
+      if ((b.x - x) ** 2 + (b.y - y) ** 2 > r * r) continue;
+      const boost = cap ? R.capitalBoost : R.fortBoost;
       if (boost <= best) continue;
       if (!sieges) sieges = this.buildings.filter(c => c.kind === 'siege' && c.done && c.owner === attacker);
       const lim = (R.siegeRadius + R.siegeFort) ** 2;

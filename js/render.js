@@ -437,14 +437,14 @@ class Renderer {
     }
   }
 
-  // A building's range at screen point (x, y): Fort a soft fading disc, Siege and Port faint dashed rings.
+  // A building's range at screen point (x, y): Fort and Capital a soft disc, Siege and Port faint dashed rings.
   // tint is an optional 'r, g, b' override (the build preview uses green or red).
   drawRange(kind, x, y, color, tint) {
     const g = this.game, ctx = this.ctx, v = this.view, k = this.dpr, R = g.rules;
     if (kind === 'fort' || kind === 'capital') {
       const r = (kind === 'capital' ? R.capitalGuard + 0.5 : R.fortRadius) * v.scale, c = tint || color.map(n => Math.round(n + (255 - n) * 0.6)).join(', ');
       const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, `rgba(${c}, 0.45)`); gr.addColorStop(1, `rgba(${c}, 0)`);
+      gr.addColorStop(0, `rgba(${c}, 0.45)`); gr.addColorStop(1, `rgba(${c}, ${kind === 'fort' ? 0.25 : 0})`);
       ctx.fillStyle = gr;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
       // A solid edge so the range's end is clear (the fade alone vanished on the owner's own land).
