@@ -139,7 +139,7 @@ const COACH = [
   'Blue is a rival. Grow until you touch it, then click its land to attack.',
   'Gold arrows show your attack. Red arrows mean someone is attacking you.',
   'You earn gold from your land. Pick City in the build bar, then click your land.',
-  "That's it. Hold the most land after 15 minutes, or reach 80% to win early.",
+  'Now finish Blue: keep attacking until it has no land left.',
 ];
 
 function leaveTutorial() {
@@ -169,10 +169,8 @@ function startTutorial() {
 }
 
 function showCoach() {
-  const last = tutorial.step === COACH.length - 1;
   const text = COACH[tutorial.step];
   el('coachText').textContent = document.body.classList.contains('touch') ? text.replace(/click/g, 'tap').replace(/Click/g, 'Tap') : text;
-  el('coachPlay').hidden = !last;
   el('coach').hidden = false;
   const troops = [el('troops').parentElement, el('fill').parentElement];
   troops.forEach(n => n.classList.toggle('focus', tutorial.step === 2));
@@ -185,17 +183,42 @@ function showCoach() {
   }
 }
 
-function finishTutorial() {
+function markTutorialDone() {
   const o = store.get();
   if (o) { o.tutorialDone = true; store.set(o); }
+}
+
+function skipTutorial() {
+  markTutorialDone();
   toMenu();
+}
+
+// The rival is out: the match is over, said on the same card a real match ends with.
+function showTutorialEnd() {
+  const built = game.buildings.some(b => b.owner === game.human.id);
+  // `tutorial` stays set until the card is left, so the normal end screen and the stats stay out of it.
+  el('coach').hidden = true;
+  document.querySelectorAll('.focus').forEach(x => x.classList.remove('focus'));
+  markTutorialDone();
+  ended = true;
+  setArmed(null);
+  el('result').textContent = 'Victory';
+  el('endNote').innerHTML = '<b>Tutorial complete</b>Blue is out, so the match is over. Real matches also end when someone holds 80% of the land, or after 15 minutes: most land wins.' +
+    (built ? '' : ' Your land earns gold too, so spend it on buildings.');
+  el('endNote').hidden = false;
+  el('stats').innerHTML = ''; el('graph').hidden = true; el('takenBox').hidden = true;
+  el('watch').hidden = true;
+  el('again').hidden = false; el('again').textContent = 'Play a match';
+  showScreen('overlay');
 }
 
 // Each step moves on when its condition holds; the timed steps count real seconds.
 function tutorialTick(dt) {
   const T = tutorial, me = game.human, rival = game.players[1];
   rival.troops = Math.min(rival.troops, tutorialRivalMax(game)); // stays weaker than you
+  if (rival.spawned && !rival.alive) { showTutorialEnd(); return; }
   T.t += dt;
+  if (T.step >= 1 && T.step <= 3) { tutorialRivalGrow(game); T.rivalTiles = Math.max(T.rivalTiles, rival.tiles); }
   let done = false;
   if (T.step === 0) {
     done = me.spawned;
@@ -667,8 +690,7 @@ el('speedBtn').addEventListener('click', () => setSpeed(SPEEDS[(SPEEDS.indexOf(s
 el('hud').addEventListener('click', () => { if (document.body.classList.contains('phone')) el('hud').classList.toggle('open'); });
 el('play').addEventListener('click', startMatch);
 el('tutBtn').addEventListener('click', startTutorial);
-el('coachSkip').addEventListener('click', finishTutorial);
-el('coachPlay').addEventListener('click', finishTutorial);
+el('coachSkip').addEventListener('click', skipTutorial);
 el('howBtn').addEventListener('click', () => { howFrom = 'menu'; showScreen('how'); });
 el('pauseHow').addEventListener('click', () => { howFrom = 'pause'; showScreen('how'); });
 el('statsBtn').addEventListener('click', () => { renderStats(); showScreen('statsScreen'); });
@@ -1032,6 +1054,7 @@ function renderStats() {
 function showOut() {
   ended = true; outShown = true; outCard = true;
   const me = game.human;
+  el('endNote').hidden = true;
   el('result').textContent = `You're out. Your team holds ${Math.round(game.teamLand(me.team) / game.landTiles * 100)}%`;
   el('stats').innerHTML = ''; el('graph').hidden = true; el('takenBox').hidden = true;
   el('again').hidden = true;
@@ -1059,7 +1082,8 @@ function showEnd(result) {
   el('watch').hidden = standing < 2 || (game.freeplay && me.alive);
   el('watch').textContent = me.alive ? 'Keep playing' : 'Keep watching';
   el('watch').className = 'ghost';
-  el('again').hidden = false; el('graph').hidden = false;
+  el('endNote').hidden = true;
+  el('again').hidden = false; el('again').textContent = 'Play again'; el('graph').hidden = false;
   const rows = game.teamsOn ? [
     ['Team land', `${(game.teamLand(me.team) / game.landTiles * 100).toFixed(1)}%`],
     ['Your land', `${(me.tiles / game.landTiles * 100).toFixed(1)}%`],
@@ -1203,7 +1227,7 @@ function frame(now) {
   el('pauseToggle').classList.toggle('on', paused);
   el('start').hidden = !(inGame && !tutorial && game.phase === 'start');
   if (inGame && game.phase === 'start') {
-    el('start').textContent = `${game.human.spawned ? 'Click to move your start' : 'Click open land to place your start'}: ${Math.ceil(game.startLeft)}s`;
+    el('start').textContent = `${document.body.classList.contains('touch') ? 'Tap' : 'Click'} ${game.human.spawned ? 'to move your start' : 'open land to place your start'}: ${Math.ceil(game.startLeft)}s`;
   }
   if (inGame && !tutorial) {
     // Phone: once play begins, ease to your start unless the player moved the camera during the start window.

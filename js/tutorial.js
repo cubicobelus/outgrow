@@ -7,6 +7,14 @@ const TUTORIAL_SEED = 2; // 60 x 40 with one landmass, mostly plains
 // so the first attack always takes some and the last tiles never get dear.
 const tutorialRivalMax = g => Math.min(g.players[1].tiles * 50, 800 + 15 * g.time);
 
+// The rival also takes a little open land every few seconds until you attack it, up to a small size.
+function tutorialRivalGrow(g) {
+  const r = g.players[1];
+  if (r.tiles >= 90 || g.time < (r.nextGrow || 0) || g.attacks.some(a => a.attacker === r.id)) return;
+  r.nextGrow = g.time + 3;
+  g.launchAttack(r, NEUTRAL, 40);
+}
+
 function makeTutorialGame() {
   const map = generateMap(60, 40, TUTORIAL_SEED);
   // spawnTime is huge so the starting window waits for the player; no clock and no 80% win.

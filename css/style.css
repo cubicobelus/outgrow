@@ -113,7 +113,6 @@ body.placing #board.show, body.placing #coach { display: none; }
 
 #coach { position: fixed; top: calc(14px + var(--st)); left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 20px); background: rgba(14, 21, 33, 0.92); border: 1px solid var(--gold); padding: 8px 10px 8px 14px; border-radius: 6px; }
 #coach button { padding: 4px 10px; flex: none; }
-#coach button.primary { margin: 0; font-size: 14px; }
 .focus { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
 body.tutorial .clock { display: none; }
 .screen { color-scheme: dark; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: max(16px, var(--st)) max(16px, var(--sr)) max(16px, var(--sb)) max(16px, var(--sl)); background: rgba(8, 14, 24, 0.45); z-index: 10; }
@@ -206,6 +205,8 @@ body.phone #lineup #teamSize { flex-basis: 212px; }
 .mapTile.on canvas { border-color: #141414; }
 #mapGrid .none { grid-column: 1 / -1; margin: 12px 0; text-align: center; color: var(--dim); }
 
+#endNote { margin: 6px 0 14px; line-height: 1.5; }
+#endNote b { display: block; margin-bottom: 8px; color: var(--gold); font-size: 17px; }
 #stats { margin: 4px auto 6px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #stats td { padding: 2px 10px; }
 #stats td:first-child { color: var(--dim); text-align: left; }
