@@ -23,13 +23,33 @@ const TEAM_SIZES = [2, 3, 4, 5];
 // TEAM_NAMES and TEAM_COLORS are in render.js
 const teamsMode = () => setup.mode === 'teams';
 const badgeHtml = t => `<span class="tb" style="background:${TEAM_COLORS[t]}"></span>`;
-// Lifetime stats live in the browser's localStorage under one key. Every access is guarded: when storage
+// Lifetime stats and the menu settings live in the browser's localStorage under one key. Every access is guarded: when storage
 // is missing or throws (private window, some file:// setups) the game works the same, just without saving.
 const store = {
   key: 'outgrow.v1',
   get() { try { const o = JSON.parse(localStorage.getItem(this.key) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return null; } },
   set(obj) { try { localStorage.setItem(this.key, JSON.stringify(obj)); return true; } catch (e) { return false; } },
 };
+// The menu settings are kept between visits. Anything missing or out of range falls back to the default.
+function loadSetup() {
+  const s = (store.get() || {}).setup;
+  if (!s || typeof s !== 'object') return;
+  const oneOf = (k, list) => { if (list.includes(s[k])) setup[k] = s[k]; };
+  const levels = LEVELS.map(l => l[0]), whole = (v, min) => Number.isInteger(v) && v >= min && v <= MAX_BOTS;
+  oneOf('mode', ['mix', 'one', 'custom', 'teams']); oneOf('ffa', ['mix', 'one', 'custom']);
+  oneOf('one', levels); oneOf('tlevel', ['mix', ...levels]);
+  oneOf('size', TEAM_SIZES); oneOf('diplomacy', [true, false]);
+  if (MAP_INFO.some(m => m.id === s.map)) { setup.map = s.map; setup.count = defaultBots(s.map); }
+  if (whole(s.count, 1)) setup.count = s.count;
+  const total = levels.reduce((a, k) => a + (whole(s[k], 0) ? s[k] : NaN), 0);
+  if (total >= 1 && total <= MAX_BOTS) for (const k of levels) setup[k] = s[k];
+}
+// After every change the player makes in the menu.
+function setupChanged() {
+  const o = store.get();
+  if (o) { o.setup = setup; store.set(o); }
+  renderSetup();
+}
 let tutorial = null; // while the tutorial runs: { step, t, size, rivalTiles }
 let game, renderer, mode = 'menu', share = 0.4, speed = 1, paused = false, acc = 0, last = 0;
 let armed = null; // the building kind picked in the build bar, waiting for a map click
@@ -658,13 +678,13 @@ window.addEventListener('keydown', e => {
   else if (e.key === ' ' && !ended) { paused = !paused; e.preventDefault(); }
 });
 
-el('oppMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.dataset.mode === 'teams') !== teamsMode()) { setup.mode = b.dataset.mode === 'teams' ? 'teams' : setup.ffa; renderSetup(); } });
+el('oppMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.dataset.mode === 'teams') !== teamsMode()) { setup.mode = b.dataset.mode === 'teams' ? 'teams' : setup.ffa; setupChanged(); } });
 el('lineup').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.size) setup.size = +b.dataset.size;
   else setup[b.dataset.key] += +b.dataset.d;
-  renderSetup();
+  setupChanged();
 });
 el('lineup').addEventListener('change', e => {
   if (e.target.id !== 'level') return;
@@ -672,15 +692,15 @@ el('lineup').addEventListener('change', e => {
   if (teamsMode()) setup.tlevel = v;
   else if (v === 'mix' || v === 'custom') setup.mode = setup.ffa = v;
   else { setup.mode = setup.ffa = 'one'; setup.one = v; }
-  renderSetup();
+  setupChanged();
   el('level').focus();
 });
-el('diplomacy').addEventListener('click', () => { setup.diplomacy = !setup.diplomacy; renderSetup(); });
+el('diplomacy').addEventListener('click', () => { setup.diplomacy = !setup.diplomacy; setupChanged(); });
 // Picking a map also swaps the match behind the menu, as a preview.
 function pickMap(e) {
   const b = e.target.closest('[data-map]');
   if (!b) return;
-  setup.map = b.dataset.map; setup.count = defaultBots(setup.map); renderSetup(); toMenu();
+  setup.map = b.dataset.map; setup.count = defaultBots(setup.map); setupChanged(); toMenu();
 }
 addEventListener('resize', () => { if (menuMapCount() !== mapRowCount) renderMapRow(botCount()); });
 el('mapRow').addEventListener('click', e => { if (e.target.closest('#mapPick')) openPicker(); else pickMap(e); });
@@ -1306,6 +1326,7 @@ function frame(now) {
 
 setShare(0.4);
 setSpeed(1);
+loadSetup();
 renderSetup();
 toMenu();
 // First visit: show the tutorial, but only when storage works (and has no record of finishing it).
