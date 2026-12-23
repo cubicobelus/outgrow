@@ -390,7 +390,23 @@ function renderMapRow(total) {
 
 const BUILD_KEYS = { c: 'city', f: 'fort', m: 'mine', p: 'port', s: 'siege', b: 'barracks' };
 el('build').innerHTML = BUILD_KINDS.map(k =>
-  `<button data-kind="${k}" title="${BUILD_NAMES[k]} (${k[0].toUpperCase()})">${buildIconSvg(k, 22)}<span class="t"><span class="nm">${BUILD_NAMES[k]}</span><span class="pr"></span></span><span class="rd"></span></button>`).join('');
+  `<button data-kind="${k}">${buildIconSvg(k, 22)}<span class="t"><span class="nm">${BUILD_NAMES[k]}</span><span class="pr"></span></span><span class="rd"></span></button>`).join('');
+
+// What a building does, for its button: a tip over it with a mouse, the banner after a tap on touch.
+function buildInfo(kind) {
+  const R = game.rules, pct = x => +(x * 100).toFixed(1);
+  return {
+    city: `+${pct(R.cityCap)}% troop cap, +${R.cityGold} gold/s`,
+    barracks: `Adds ${pct(R.barracksRate)}% of your troop cap in troops every second`,
+    fort: `Your land within ${R.fortRadius} tiles costs attackers up to ${pct(R.fortBoost)}% more`,
+    mine: `+${R.mineGold} gold/s, only on ore gems`,
+    port: `+${R.portGold} gold/s, more with other ports on its sea. Boats sail from it; its warship guards the coast`,
+    siege: `Goes near an enemy border: weakens land and Forts around it for ${R.siegeTime} s, then it is gone`,
+  }[kind];
+}
+let buildTipKind = null; // the build button under the mouse
+el('build').addEventListener('pointerover', e => { const b = e.pointerType !== 'touch' && e.target.closest('button'); buildTipKind = b ? b.dataset.kind : null; });
+el('build').addEventListener('pointerout', () => { buildTipKind = null; });
 
 document.querySelectorAll('[data-icon]').forEach(n => { n.innerHTML = buildIconSvg(n.dataset.icon, 24); }); // the help screen's icons
 
@@ -677,8 +693,8 @@ el('build').addEventListener('click', e => {
   setArmed(b.dataset.kind);
   if (armed && recentTouch() && el('msg').hidden !== undefined) {
     const n = BUILD_NAMES[armed];
-    bannerMsg = `Tap the map to place ${n}. Tap ${n} again to cancel.`;
-    showMsg(bannerMsg, 6);
+    bannerMsg = `${n}: ${buildInfo(armed)}. Tap your land to place it, or ${n} again to cancel.`;
+    showMsg(bannerMsg, 8);
   }
 });
 // Touch placing: the place bar under the ghost's tap. Place builds it; Cancel (or the armed button again) drops it.
@@ -816,10 +832,7 @@ function updateHud() {
       // Gold fill: how close the gold is to the price (none once affordable).
       const frac = me.gold < price ? Math.max(0, me.gold / price) : 1, fs = `${(frac * 100).toFixed(1)}%`;
       if (b.style.getPropertyValue('--fill') !== fs) b.style.setProperty('--fill', fs);
-      let ready = 'ready', mark = '';
-      if (me.gold < price) { const rate = me.goldRate; ready = rate > 0 ? `ready in ${Math.ceil((price - me.gold) / rate)} s` : 'never'; mark = rate > 0 ? `${Math.ceil((price - me.gold) / rate)}s` : '-'; }
-      const ttl = `${BUILD_NAMES[b.dataset.kind]} (${b.dataset.kind[0].toUpperCase()}), ${fmt(price)} gold: ${ready}`;
-      if (b.title !== ttl) b.title = ttl;
+      const mark = me.gold >= price ? '' : me.goldRate > 0 ? `${Math.ceil((price - me.gold) / me.goldRate)}s` : '-';
       const rd = b.querySelector('.rd');
       if (rd.textContent !== mark) rd.textContent = mark;
     });
@@ -918,6 +931,17 @@ function buildingTip(b) {
 
 function updateTip() {
   const tip = el('tip');
+  const over = buildTipKind && mode === 'game' && el('build').querySelector(`[data-kind=${buildTipKind}]`).getBoundingClientRect();
+  if (over && over.width) { // over a build button: what it does, above the bar
+    const price = game.price(game.human, buildTipKind), short = price - game.human.gold;
+    tip.innerHTML = `<b>${BUILD_NAMES[buildTipKind]}</b> <span style="color:var(--dim)">key ${buildTipKind[0].toUpperCase()}</span><div class="what">${buildInfo(buildTipKind)}</div>` +
+      `<div style="color:var(--gold)">${fmt(price)} gold${short <= 0 ? '' : game.human.goldRate > 0 ? `, ready in ${Math.ceil(short / game.human.goldRate)} s` : ', no income'}</div>`;
+    tip.hidden = false;
+    const w = tip.offsetWidth;
+    tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, over.left + over.width / 2 - w / 2)) + 'px';
+    tip.style.top = over.top - tip.offsetHeight - 12 + 'px';
+    return;
+  }
   if (rowTip >= 0 && game.teamsOn && mode === 'game' && rowTip !== game.human.id && game.players[rowTip] && game.ally(game.human.id, rowTip)) {
     const q = game.players[rowTip], R = game.rules, net = q.net || 0;
     tip.innerHTML = `<b>${esc(q.name)}</b>${q.isBot ? ` <span style="color:var(--dim)">${LEVELS.find(l => l[0] === q.botType)[1]}</span>` : ''}` +

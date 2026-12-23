@@ -55,6 +55,7 @@ body.in-menu #zoomctl { display: none; }
 #feed:empty { display: none; }
 #tip { position: fixed; z-index: 6; pointer-events: none; background: rgba(10, 14, 22, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; min-width: 190px; }
 #tip b { font-size: 14px; }
+#tip .what { max-width: 260px; }
 #tip .r { display: flex; justify-content: space-between; gap: 16px; }
 #tip .r span:first-child { color: var(--dim); }
 
@@ -285,6 +286,10 @@ body.phone #feed { position: fixed; top: calc(62px + var(--st)); left: calc(10px
 body.phone #feed div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.phone #hud.open ~ #side #feed, body.phone #board.show ~ #feed { display: none; }
 body.phone #msg, body.phone #paused, body.phone #start { top: calc(64px + var(--st)); max-width: calc(100% - 20px); text-align: center; }
+
+/* Messages use the width left of the button column, so a long one stays short. */
+body.phone #msg { width: fit-content; margin: 0 auto; transform: none; left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); max-width: 480px; }
+body.phone.portrait #msg { right: calc(var(--pw) + 20px + var(--sr)); }
 
 /* Bottom rows: shares, builds; no panel background so the buttons keep their size. */
 body.phone #bottom { transform: none; padding: 0; gap: 0; background: none; border: 0; bottom: calc(10px + var(--sb)); left: calc(10px + var(--sl)); width: auto; }
