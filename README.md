@@ -12,7 +12,7 @@ no dependencies.
 
 To run it offline, download the repo and open `index.html` in a browser.
 
-The game keeps your lifetime stats (team games counted apart, per team size), your menu settings, whether sound is off and whether you finished the tutorial in your browser's local storage. Nothing is sent anywhere, and **Reset stats** (on the Stats screen) clears the stats.
+The game keeps your lifetime stats (team games counted apart, per team size), your menu settings, whether sound is off, whether you finished the tutorial, and an unfinished match (so closing the tab does not lose it) in your browser's local storage. Nothing is sent anywhere, and **Reset stats** (on the Stats screen) clears the stats.
 
 ## How it works
 
@@ -75,6 +75,7 @@ Plain scripts with no modules: they share globals, and `index.html` loads them i
 | `js/bots.js` | Bot decisions for the four levels |
 | `js/tutorial.js` | The tutorial match |
 | `js/render.js` | Drawing the map, buildings and effects on the canvas |
+| `js/save.js` | Keeps an unfinished match between visits |
 | `js/sound.js` | The few sounds, made in the browser |
 | `js/main.js` | Menus, input, HUD, saved stats and the main loop |
 | `css/style.css` | Styles |

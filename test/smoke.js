@@ -19,7 +19,7 @@ function assert(c, msg) { if (!c) throw new Error(msg); }
 const SCRIPTS = [...fs.readFileSync(path.join(repo, 'index.html'), 'utf8').matchAll(/<script[^>]*\ssrc=["']([^"']+)["']/g)].map(m => m[1]);
 // Fresh sandbox with the game scripts in index.html order (render.js and main.js need a browser).
 function load() {
-  const ctx = vm.createContext({ console, Math });
+  const ctx = vm.createContext({ console, Math, btoa, atob });
   for (const s of SCRIPTS) {
     if (/(^|\/)(render|main)\.js$/.test(s)) continue;
     vm.runInContext(fs.readFileSync(path.join(repo, s), 'utf8'), ctx, { filename: path.basename(s) });
@@ -1284,6 +1284,33 @@ check('teams: a bot sends nothing back to a player that sent to it in the last 1
   assert(r.early === 0, 'sent back within 10 s: ' + r.early);
   assert(r.late > 0, 'never rescued even after the 10 s (the test would pass without the rule): ' + r.late);
   return 'nothing for 3.5 s, then ' + Math.round(r.late);
+});
+
+// Saves a match in the middle, loads it in a fresh sandbox and plays both on: every later moment must be the same.
+function saveCheck(name, make) {
+  check(`save: ${name} carries on exactly the same after a save`, () => {
+    const A = load(), B = load(), probe = `JSON.stringify([g.time, g.rand.state(), g.attacks.length, g.boats.length, g.buildings.length, g.owner.reduce((h, o) => (h * 31 + o + 2) | 0, 7), g.players.map(p => [p.troops, p.tiles, p.gold])])`;
+    run(A, HELPERS + make + 'playStart(g); steps(g, 60);'); run(B, HELPERS);
+    B.text = run(A, 'JSON.stringify(packGame(g, { said: new Set([1, "time"]) }))');
+    run(B, 'var s = unpackGame(JSON.parse(text)); var g = s.game;');
+    assert(run(B, 's.page.said.has("time") && g.human === g.players[0]'), 'page state or shared objects lost');
+    let busy = 0;
+    for (let k = 0; k < 10; k++) {
+      const a = run(A, probe), b = run(B, probe);
+      assert(a === b, `differs ${k * 6} s after the save`);
+      busy += run(A, 'g.attacks.length + g.boats.length');
+      run(A, 'steps(g, 6)'); run(B, 'steps(g, 6)');
+    }
+    assert(busy > 0, 'nothing was happening, so the check proves little');
+    return `${Math.round(B.text.length / 1024)} KB`;
+  });
+}
+saveCheck('a generated map', `var g = botGame(generateMap(220, 140, 4242), 4242); g.mapId = 'generated'; g.seed = 4242;`);
+saveCheck('a real map with Diplomacy', `var g = new Game(loadWorldMap('europe'), 77, BOT_LINEUP, { relations: true }); g.human.alive = false; g.mapId = 'europe'; g.seed = 77;`);
+saveCheck('a team game', `var g = new Game(loadWorldMap('mediterranean'), 91, ['hard', 'medium', 'hard', 'expert', 'medium'], { teams: [0, 0, 0, 1, 1, 1] }); g.mapId = 'mediterranean'; g.seed = 91;`);
+check('save: another version is refused', () => {
+  const r = run(load(), `(() => { try { unpackGame({ v: SAVE_VERSION + 1 }); return false; } catch (e) { return true; } })()`);
+  assert(r, 'it was loaded');
 });
 
 const ok = results.filter(Boolean).length;

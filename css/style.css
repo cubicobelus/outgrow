@@ -170,6 +170,10 @@ body.phone #lineup #teamSize { flex-basis: 212px; }
 /* Play stays in view at the bottom of the card however far it scrolls. */
 .card .foot { position: sticky; bottom: -26px; margin: 6px -30px -26px; padding: 8px 30px 22px; background: rgb(16, 24, 38); border-top: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 4px; }
 .card .foot button.primary { margin-top: 2px; }
+#go { display: flex; gap: 8px; }
+#go #play { flex: 1 0 auto; margin-top: 2px; white-space: nowrap; }
+#go #continue { flex: 2; padding: 4px 8px; font-size: 15px; line-height: 1.2; }
+#continue small { display: block; font-size: 12px; font-weight: 400; }
 
 /* map picker */
 .mapTile canvas, .mapTile .more { display: block; border-radius: 4px; border: 1px solid var(--line); }
@@ -418,7 +422,7 @@ body.phone .card.small { max-width: 400px; }
   body.phone .card .foot { bottom: -12px; margin: 4px -16px -12px; padding: 6px 16px 8px; flex-direction: row; flex-wrap: wrap; gap: 4px 6px; }
   body.phone .card .foot > * { flex: 1 1 28%; margin: 0; }
   body.phone .card .foot > .links { flex: 3 1 60%; }
-  body.phone .card .foot #play { flex: 1 1 25%; }
+  body.phone .card .foot #go { flex: 1 1 25%; }
   body.phone .card .foot button.primary { padding: 4px; }
 }
 #statsReset:disabled { opacity: 0.45; cursor: default; }

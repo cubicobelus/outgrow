@@ -120,8 +120,15 @@ function load(lineup, human) {
   }
   game = new Game(map, seed, lineup, human ? (teams ? { relations: false, teams } : { relations: setup.diplomacy }) : {});
   game.mapName = id === 'generated' ? 'Generated' : MAP_INFO.find(m => m.id === id).name;
+  game.mapId = id; game.seed = seed;
   if (!human) game.human.alive = false;
   game.human.peak = 0;
+  showGame();
+  if (setup.map === 'random' && human) showMsg(`Random map: ${MAP_INFO.find(m => m.id === id).name}`, 4);
+}
+
+// Points the page at the match in `game`, with nothing left over from the one before.
+function showGame() {
   renderer = new Renderer(canvas, game);
   measureFree();
   renderer.resize();
@@ -131,14 +138,48 @@ function load(lineup, human) {
   document.body.classList.toggle('teams', game.teamsOn);
   el('board').classList.remove('show'); el('relBtn').classList.remove('on');
   setArmed(null);
-  if (setup.map === 'random' && human) showMsg(`Random map: ${MAP_INFO.find(m => m.id === id).name}`, 4);
-  else showMsg('', 0);
+  showMsg('', 0);
+}
+
+// ---- an unfinished match, kept until it ends or another one replaces it (save.js) ----
+
+const SAVE_EVERY = 15; // seconds between saves while playing; leaving the page or the match saves too
+let saveIn = SAVE_EVERY;
+function saveMatch() {
+  saveIn = SAVE_EVERY;
+  if (mode !== 'game' || tutorial || (ended && !outCard) || game.phase !== 'play' || game.freeplay) return;
+  matchSave.write(game, { speed, share, goalSaid, outShown, teamRecorded, cam: renderer.cam, touched: renderer.touched });
+}
+
+function showContinue() {
+  const s = matchSave.read();
+  el('continue').hidden = !s;
+  el('play').className = s ? '' : 'primary';
+  el('play').textContent = s ? 'New match' : 'Play';
+  if (s) el('continue').innerHTML = `Continue<small>${esc(s.name)}, ${mmss(Math.max(0, ECON.matchTime - s.time))} left</small>`;
+}
+
+function continueMatch() {
+  let s;
+  try { s = unpackGame(matchSave.read()); } catch (e) { matchSave.clear(); showContinue(); return; }
+  const p = s.page;
+  leaveTutorial();
+  mode = 'game';
+  document.body.classList.remove('in-menu');
+  showScreen(null);
+  game = s.game;
+  showGame();
+  goalSaid = p.goalSaid; outShown = p.outShown; teamRecorded = p.teamRecorded;
+  Object.assign(renderer.cam, p.cam); renderer.touched = p.touched;
+  setSpeed(p.speed); setShare(p.share);
 }
 
 // The menu sits over a bot-only match running in the background.
 function toMenu() {
+  saveMatch();
   leaveTutorial();
   mode = 'menu';
+  showContinue();
   document.body.classList.add('in-menu');
   showScreen('menu');
   load(['easy', 'medium', 'medium', 'hard', 'hard', 'expert', 'expert'], false);
@@ -732,6 +773,7 @@ el('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpe
 el('speedBtn').addEventListener('click', () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]));
 el('hud').addEventListener('click', () => { if (document.body.classList.contains('phone')) el('hud').classList.toggle('open'); });
 el('play').addEventListener('click', startMatch);
+el('continue').addEventListener('click', continueMatch);
 el('tutBtn').addEventListener('click', startTutorial);
 el('coachSkip').addEventListener('click', skipTutorial);
 el('howBtn').addEventListener('click', () => { howFrom = 'menu'; showScreen('how'); });
@@ -759,8 +801,11 @@ el('howBack').addEventListener('click', () => showScreen(howFrom));
 el('pauseBtn').addEventListener('click', () => setPaused(true));
 // Leaving the page (tab switch, app switch, screen off) pauses a running match and opens the pause menu.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && mode === 'game' && !ended && !paused) setPaused(true);
+  if (document.visibilityState !== 'hidden') return;
+  if (mode === 'game' && !ended && !paused) setPaused(true);
+  saveMatch();
 });
+addEventListener('pagehide', saveMatch);
 el('moreBtn').addEventListener('click', () => { boardAll = !boardAll; el('moreBtn').blur(); });
 el('relBtn').addEventListener('click', () => el('relBtn').classList.toggle('on', el('board').classList.toggle('show')));
 // Hover a leaderboard row for the standing word and trade gold, in the #tip style.
@@ -1165,6 +1210,7 @@ function endReason() {
 function showEnd(result) {
   sound.play(result === 'win' ? 'win' : 'lose');
   ended = true; outCard = false;
+  matchSave.clear();
   endLayout(true);
   if (!game.recorded) { game.recorded = true; recordMatch(result); }
   const me = game.human, w = game.teamsOn ? null : game.winner();
@@ -1355,6 +1401,7 @@ function frame(now) {
       if (game.teamsOn) watchSends();
     }
     if (tutorial) tutorialTick(dt);
+    if ((saveIn -= dt) <= 0) saveMatch();
     if (mode === 'game' && !tutorial) {
       // While watching after being wiped out, only the final winner ends the match.
       if (game.teamsOn) teamTick();
