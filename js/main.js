@@ -134,12 +134,12 @@ function startMatch() {
 
 const COACH = [
   'Click open land to place your start.',
-  'Click open land beside you to send troops and grow.',
+  'Click open land beside you to grow. The buttons at the bottom set how many troops go.',
   'Troops grow toward a cap set by your land. Watch the Troops bar.',
   'Blue is a rival. Grow until you touch it, then click its land to attack.',
+  'Gold arrows show your attack. Red arrows mean someone is attacking you.',
   'You earn gold from your land. Pick City in the build bar, then click your land.',
-  'Arrows show fronts: gold are yours, red are attacks on you.',
-  "That's it. Biggest land at 15 minutes wins.",
+  "That's it. Hold the most land after 15 minutes, or reach 80% to win early.",
 ];
 
 function leaveTutorial() {
@@ -170,14 +170,16 @@ function startTutorial() {
 
 function showCoach() {
   const last = tutorial.step === COACH.length - 1;
-  el('coachText').textContent = COACH[tutorial.step];
+  const text = COACH[tutorial.step];
+  el('coachText').textContent = document.body.classList.contains('touch') ? text.replace(/click/g, 'tap').replace(/Click/g, 'Tap') : text;
   el('coachPlay').hidden = !last;
   el('coach').hidden = false;
   const troops = [el('troops').parentElement, el('fill').parentElement];
   troops.forEach(n => n.classList.toggle('focus', tutorial.step === 2));
-  document.querySelector('#build [data-kind=city]').classList.toggle('focus', tutorial.step === 4);
+  el('shares').classList.toggle('focus', tutorial.step === 1);
+  document.querySelector('#build [data-kind=city]').classList.toggle('focus', tutorial.step === 5);
   // Folded build bar (narrow landscape): open it while the tutorial points at a build button.
-  if (tutorial.step === 4 && document.body.classList.contains('fold')) {
+  if (tutorial.step === 5 && document.body.classList.contains('fold')) {
     el('build').classList.add('open'); el('buildToggle').classList.add('on');
     el('hud').classList.remove('open'); el('board').classList.remove('show'); el('relBtn').classList.remove('on');
   }
@@ -192,7 +194,7 @@ function finishTutorial() {
 // Each step moves on when its condition holds; the timed steps count real seconds.
 function tutorialTick(dt) {
   const T = tutorial, me = game.human, rival = game.players[1];
-  rival.troops = Math.min(rival.troops, 8); // stays weak
+  rival.troops = Math.min(rival.troops, tutorialRivalMax(game)); // stays weaker than you
   T.t += dt;
   let done = false;
   if (T.step === 0) {
@@ -200,24 +202,30 @@ function tutorialTick(dt) {
     if (done) {
       game.phase = 'play'; game.time = 0; T.size = me.tiles; // no countdown: straight to play
       // Move the rival to about 10 tiles from the player's start, leaning toward the middle, so
-      // step 4 does not wait on a long walk across the island.
+      // step 4 does not wait on a long walk across the island. Hills and mountains on the way are dear, so avoid them.
       let best = null, bestD = Infinity;
       for (let y = 0; y < game.h; y++) for (let x = 0; x < game.w; x++) {
         const d = Math.hypot(x - me.spawnX, y - me.spawnY);
         if (d < 9 || d > 12 || !game.canSpawn(rival, x, y, 6)) continue;
-        const score = Math.abs(d - 10) * 4 + Math.hypot(x - game.w / 2, y - game.h / 2) * 0.2;
+        let rough = 0;
+        for (let k = 1; k <= 10; k++) {
+          const m = TERRAIN[game.map.terrain[Math.round(me.spawnY + (y - me.spawnY) * k / 10) * game.w + Math.round(me.spawnX + (x - me.spawnX) * k / 10)]].mult;
+          rough += m === Infinity ? 5 : m - 1;
+        }
+        const score = rough * 4 + Math.abs(d - 10) * 4 + Math.hypot(x - game.w / 2, y - game.h / 2) * 0.2;
         if (score < bestD) { bestD = score; best = [x, y]; }
       }
-      if (best && game.spawn(rival, best[0], best[1], 6)) { rival.troops = 8; T.rivalTiles = rival.tiles; }
+      if (best && game.spawn(rival, best[0], best[1], 6)) { rival.troops = tutorialRivalMax(game); T.rivalTiles = rival.tiles; }
     }
   } else if (T.step === 1) done = me.tiles >= T.size * 3;
   else if (T.step === 2) done = T.t >= 5;
   else if (T.step === 3) done = game.attacks.some(a => a.attacker === me.id && a.target === rival.id) || rival.tiles < T.rivalTiles;
-  else if (T.step === 4) {
+  else if (T.step === 4) done = T.t >= 5;
+  else if (T.step === 5) {
     const price = game.price(me, 'city');
     if (me.gold < price) me.gold = price; // the tutorial pays for the City
     done = game.buildings.some(b => b.owner === me.id && b.kind === 'city');
-  } else if (T.step === 5) done = T.t >= 4;
+  }
   if (done && T.step < COACH.length - 1) { T.step++; T.t = 0; showCoach(); }
 }
 
@@ -1168,7 +1176,8 @@ function frame(now) {
   const dt = Math.min(0.25, (now - last) / 1000 || 0);
   last = now;
   if (!paused && !ended) {
-    acc += dt * (mode === 'menu' ? 2 : speed);
+    // The tutorial's arrows step runs slowly: a first attack can be over in a second.
+    acc += dt * (mode === 'menu' ? 2 : tutorial && tutorial.step === 4 ? 0.2 : speed);
     while (acc >= TICK) { game.step(); acc -= TICK; }
     game.human.peak = Math.max(game.human.peak, game.human.tiles);
     if (mode === 'menu') {

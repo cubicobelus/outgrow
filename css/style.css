@@ -111,7 +111,7 @@ body.placing #board.show, body.placing #coach { display: none; }
 #msg, #paused { top: calc(56px + var(--st)); }
 #start { font-weight: 600; color: var(--gold); }
 
-#coach { position: fixed; top: calc(14px + var(--st)); left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 20px); background: rgba(14, 21, 33, 0.92); border: 1px solid var(--gold); padding: 8px 10px 8px 14px; border-radius: 6px; }
+#coach { position: fixed; top: calc(14px + var(--st)); left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 20px); background: rgba(14, 21, 33, 0.92); border: 1px solid var(--gold); padding: 8px 10px 8px 14px; border-radius: 6px; }
 #coach button { padding: 4px 10px; flex: none; }
 #coach button.primary { margin: 0; font-size: 14px; }
 .focus { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }

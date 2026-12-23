@@ -3,6 +3,10 @@
 
 const TUTORIAL_SEED = 2; // 60 x 40 with one landmass, mostly plains
 
+// The most troops the rival may hold: it grows like a real player but slowly, and thins out with its land,
+// so the first attack always takes some and the last tiles never get dear.
+const tutorialRivalMax = g => Math.min(g.players[1].tiles * 50, 800 + 15 * g.time);
+
 function makeTutorialGame() {
   const map = generateMap(60, 40, TUTORIAL_SEED);
   // spawnTime is huge so the starting window waits for the player; no clock and no 80% win.
@@ -20,6 +24,6 @@ function makeTutorialGame() {
     if (ok && d < bestD) { best = [x, y]; bestD = d; }
   }
   g.spawn(rival, best[0], best[1], 0);
-  rival.troops = 8; // a weak rival, so the first attack works
+  rival.troops = tutorialRivalMax(g);
   return g;
 }
