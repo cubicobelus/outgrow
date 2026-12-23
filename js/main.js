@@ -23,8 +23,8 @@ const TEAM_SIZES = [2, 3, 4, 5];
 // TEAM_NAMES and TEAM_COLORS are in render.js
 const teamsMode = () => setup.mode === 'teams';
 const badgeHtml = t => `<span class="tb" style="background:${TEAM_COLORS[t]}"></span>`;
-// Lifetime stats and the menu settings live in the browser's localStorage under one key. Every access is guarded: when storage
-// is missing or throws (private window, some file:// setups) the game works the same, just without saving.
+// Lifetime stats, the menu settings and sound on or off live in the browser's localStorage under one key. Every access is guarded: when
+// storage is missing or throws (private window, some file:// setups) the game works the same, just without saving.
 const store = {
   key: 'outgrow.v1',
   get() { try { const o = JSON.parse(localStorage.getItem(this.key) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return null; } },
@@ -736,9 +736,14 @@ el('tutBtn').addEventListener('click', startTutorial);
 el('coachSkip').addEventListener('click', skipTutorial);
 el('howBtn').addEventListener('click', () => { howFrom = 'menu'; showScreen('how'); });
 for (const t of ['click', 'keydown']) addEventListener(t, () => sound.unlock(), true);
+const showSound = () => { el('soundBtn').textContent = `Sound: ${sound.muted ? 'off' : 'on'}`; };
+sound.muted = (store.get() || {}).muted === true;
+showSound();
 el('soundBtn').addEventListener('click', () => {
   sound.setMuted(!sound.muted);
-  el('soundBtn').textContent = `Sound: ${sound.muted ? 'off' : 'on'}`;
+  showSound();
+  const o = store.get();
+  if (o) { o.muted = sound.muted; store.set(o); }
 });
 el('pauseHow').addEventListener('click', () => { howFrom = 'pause'; showScreen('how'); });
 el('statsBtn').addEventListener('click', () => { renderStats(); showScreen('statsScreen'); });

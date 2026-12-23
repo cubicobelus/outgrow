@@ -12,7 +12,7 @@ no dependencies.
 
 To run it offline, download the repo and open `index.html` in a browser.
 
-The game keeps your lifetime stats (team games counted apart, per team size), your menu settings and whether you finished the tutorial in your browser's local storage. Nothing is sent anywhere, and **Reset stats** (on the Stats screen) clears the stats.
+The game keeps your lifetime stats (team games counted apart, per team size), your menu settings, whether sound is off and whether you finished the tutorial in your browser's local storage. Nothing is sent anywhere, and **Reset stats** (on the Stats screen) clears the stats.
 
 ## How it works
 
