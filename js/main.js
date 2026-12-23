@@ -330,7 +330,7 @@ function renderSetup() {
   const levels = [['mix', 'Mix of levels'], ...LEVELS, ...(tm ? [] : [['custom', 'Custom']])];
   const row = (name, control) => `<div class="lv"><span class="name">${name}</span>${control}</div>`;
   el('lineup').innerHTML =
-    (tm ? `<div class="seg wide" id="teamSize">${TEAM_SIZES.map(n => `<button data-size="${n}" class="${n === setup.size ? 'on' : ''}">${n}v${n}</button>`).join('')}</div>`
+    (tm ? row('Team size', `<div class="seg wide" id="teamSize">${TEAM_SIZES.map(n => `<button data-size="${n}" class="${n === setup.size ? 'on' : ''}">${n}v${n}</button>`).join('')}</div>`)
       : setup.mode === 'custom' ? '' : row('Bots', counter('count', setup.count, 1, MAX_BOTS))) +
     row('Bot level', `<select id="level" aria-label="Bot level">${levels.map(([key, name]) => `<option value="${key}"${key === level ? ' selected' : ''}>${name}</option>`).join('')}</select>`) +
     (setup.mode === 'custom' ? LEVELS.map(([key, name, note]) => row(`${name}<small>${note}</small>`,
@@ -1012,11 +1012,12 @@ function renderStats() {
   const teamHtml = teamGames ? '<h3>Team games</h3>' + rows(TEAM_SIZES.map(n => [`${n}v${n}`, teamSt[n] || { games: 0, wins: 0 }]), 'Size') : '';
   if (!tot || !tot.games) { el('statsBody').innerHTML = teamHtml; return; }
   const lv = st.levels || {}, maps = Object.entries(st.maps || {}).sort((a, b) => b[1].games - a[1].games).slice(0, 10);
+  // Wide screens: totals across the top, then levels and team games beside the maps. Phones stack them.
   el('statsBody').innerHTML =
-    '<table class="stbl top">' + [['Games', tot.games], ['Wins', tot.wins], ['Win rate', pct(tot)],
-      ['Fastest win', tot.bestWinTime == null ? '—' : mmss(tot.bestWinTime)]].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>' +
-    '<h3>By strongest opponent</h3>' + rows(LEVELS.map(([k, name]) => [name, lv[k] || { games: 0, wins: 0 }]), 'Level') +
-    '<h3>By map</h3><div class="stscroll">' + rows(maps, 'Map') + '</div>' + teamHtml;
+    '<div class="tot">' + [['Games', tot.games], ['Wins', tot.wins], ['Win rate', pct(tot)],
+      ['Fastest win', tot.bestWinTime == null ? '—' : mmss(tot.bestWinTime)]].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('') + '</div>' +
+    '<div class="cols"><div><h3>By strongest opponent</h3>' + rows(LEVELS.map(([k, name]) => [name, lv[k] || { games: 0, wins: 0 }]), 'Level') + teamHtml +
+    '</div><div><h3>By map</h3>' + rows(maps, 'Map') + '</div></div>';
 }
 
 // Team games: the card for a player who has fallen while their team still stands.
