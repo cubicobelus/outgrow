@@ -12,8 +12,8 @@ const SOUNDS = {
     k.noise(t, 0.5, 'bandpass', 300, 3000, 1, 0.18, 0.4, 0.5); k.pad(t, 1, [196, 294, 392], 0.09, 1600);
     k.tone(t + 0.5, 0.9, 100, 45, 0.7, 0.006, 0.5, 'sine', 0.25); k.pad(t + 0.5, 2.2, [131, 262, 330, 392, 523], 0.09, 2600);
   },
-  // Three falling notes.
-  lose(k, t) { k.tone(t, 0.25, 392, 392, 0.35, 0.01, 0, 'triangle'); k.tone(t + 0.22, 0.25, 330, 330, 0.35, 0.01, 0, 'triangle'); k.tone(t + 0.44, 0.55, 262, 247, 0.35, 0.01, 0, 'triangle'); },
+  // One low war horn that sags and gives out.
+  lose(k, t) { k.horn(t, 0.9, 147, 0.2, 0.6, 3.5); k.horn(t + 0.8, 1.3, 110, 0.22, 0.7, 2.5); k.drum(t + 0.8, 50, 0.6); },
 };
 const SOUND_GAP = { attack: 0.08, alarm: 1.5 }; // seconds before the same sound may play again, so fast speeds and many attacks do not pile up
 
