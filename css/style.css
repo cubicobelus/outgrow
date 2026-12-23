@@ -212,6 +212,21 @@ body.phone #lineup #teamSize { flex-basis: 212px; }
 
 #endNote { margin: 6px 0 14px; line-height: 1.5; }
 #endNote b { display: block; margin-bottom: 8px; color: var(--gold); font-size: 17px; }
+#why { margin: 0 0 4px; line-height: 1.5; }
+#why b { display: block; color: var(--gold); }
+/* Match result: numbers beside the graph from 700 px, stacked on narrow screens. The whole Taken out list shows; the card scrolls if it must. */
+#overlay.end #taken { max-height: none; overflow: visible; }
+@media (min-width: 700px) {
+  #overlay.end .card, body.phone #overlay.end .card { max-width: 680px; }
+  #overlay.end #endCols { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 4px 28px; align-items: start; }
+  #overlay.end #stats { width: 100%; margin: 0; }
+  #overlay.end #stats td { padding: 3px 0; }
+  #overlay.end h3 { text-align: left; }
+  #overlay.end #taken { columns: 2; column-gap: 24px; font-size: 13px; }
+  #overlay.end #taken li { margin-bottom: 3px; break-inside: avoid; }
+  #overlay.end .foot { flex-direction: row; }
+  #overlay.end .foot button { flex: 1; margin: 0; }
+}
 #stats { margin: 4px auto 6px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #stats td { padding: 2px 10px; }
 #stats td:first-child { color: var(--dim); text-align: left; }

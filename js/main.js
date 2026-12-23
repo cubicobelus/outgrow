@@ -218,6 +218,7 @@ function skipTutorial() {
 
 // The rival is out: the match is over, said on the same card a real match ends with.
 function showTutorialEnd() {
+  endLayout(false);
   const built = game.buildings.some(b => b.owner === game.human.id);
   // `tutorial` stays set until the card is left, so the normal end screen and the stats stay out of it.
   el('coach').hidden = true;
@@ -1100,6 +1101,7 @@ function renderStats() {
 // Team games: the card for a player who has fallen while their team still stands.
 function showOut() {
   ended = true; outShown = true; outCard = true;
+  endLayout(false);
   const me = game.human;
   el('endNote').hidden = true;
   el('result').textContent = `You're out. Your team holds ${Math.round(game.teamLand(me.team) / game.landTiles * 100)}%`;
@@ -1119,8 +1121,28 @@ function teamRank() {
   return alive.length + (fallen.length - fallen.indexOf(me));
 }
 
+// The match result card has the reason line and is wide; the tutorial's end and "You're out" share the card without them.
+function endLayout(on) { el('overlay').classList.toggle('end', on); el('why').hidden = !on; }
+
+const ordinal = n => n + ((n % 100 > 10 && n % 100 < 14) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+
+// Why the match ended, in one sentence: wiped out, last one standing, enough land, or the clock.
+function endReason() {
+  const me = game.human, share = n => Math.round(n / game.landTiles * 100) + '%';
+  if (!game.teamsOn && !me.alive && !watching) {
+    const f = game.feed.find(f => f.victim === me.name);
+    return f && f.killer ? `${f.killer} took the last of your land.` : 'You lost the last of your land.';
+  }
+  const team = game.teamsOn, t = team ? game.teamWinner() : -1, w = team ? null : game.winner(), mine = team ? t === me.team : w === me;
+  const who = team ? (mine ? 'Your team' : 'The other team') : mine ? 'You' : w.name, land = team ? game.teamLand(t) : w.tiles;
+  if (game.players.every(p => !p.alive || !p.spawned || (team ? p.team === t : p === w))) return `${who} ${who === 'You' ? 'are' : 'is'} the last one standing.`;
+  if (land >= game.landTiles * game.rules.winShare) return `${who} reached ${share(game.rules.winShare * game.landTiles)} of the land.`;
+  return `Time ran out and ${team || mine ? who[0].toLowerCase() + who.slice(1) : who} held the most land, ${share(land)}.`;
+}
+
 function showEnd(result) {
   ended = true; outCard = false;
+  endLayout(true);
   if (!game.recorded) { game.recorded = true; recordMatch(result); }
   const me = game.human, w = game.teamsOn ? null : game.winner();
   el('result').textContent = game.teamsOn ? (result === 'win' ? 'Your team wins' : 'Rivals win') : result === 'win' ? 'Victory' : !me.alive ? 'Wiped out' : `${w.name} wins`;
@@ -1141,10 +1163,10 @@ function showEnd(result) {
   ] : [
     ['Land', `${(me.tiles / game.landTiles * 100).toFixed(1)}%`],
     ['Peak land', `${(me.peak / game.landTiles * 100).toFixed(1)}%`],
-    ['Rank', `${humanRank()} of ${game.players.filter(p => p.spawned).length}`],
     ['Kills', me.kills],
     ['Time', mmss(game.freeplay ? game.time : Math.min(game.time, game.rules.matchTime))],
   ];
+  el('why').innerHTML = esc(endReason()) + (game.teamsOn ? '' : `<b>You came ${ordinal(humanRank())} of ${game.players.filter(p => p.spawned).length}.</b>`);
   el('stats').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
   showScreen('overlay');
   drawGraph();
