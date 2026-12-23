@@ -13,6 +13,15 @@ const PLAYER_COLORS = [
 const YOU_BLUE = [35, 115, 245];
 const MATE_BLUES = [[80, 195, 240], [55, 60, 175], [40, 165, 175], [125, 120, 235]];
 const RIVAL_REDS = [[225, 45, 45], [165, 25, 55], [240, 110, 130], [205, 60, 120], [135, 35, 25]];
+// Invented nations for the rivals. The order comes from the match seed through its own random stream, so the match itself plays the same.
+const NATIONS = ['Veldia', 'Torvia', 'Karsk', 'Ombria', 'Selmark', 'Dravia', 'Norvane', 'Quista', 'Belgar', 'Ithria', 'Moravel', 'Zelmar',
+  'Fennoria', 'Hestrel', 'Ulvania', 'Pelluna', 'Cassur', 'Ashkar', 'Lorune', 'Brennoc', 'Gallisk', 'Jorath', 'Wendral', 'Rhovar'];
+function nationNames(seed) {
+  const rng = mulberry32(seed ^ 0x6e616d65), a = NATIONS.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
 class Game {
   // lineup: bot type keys from BOT_TYPES, one per bot. rules: this match's settings over the
   // defaults in ECON (match length, fronts, fresh ground, luck ...); read as game.rules everywhere.
@@ -52,10 +61,9 @@ class Game {
     this.bfsStamp = 0;
     if (this.rules.buildings) this.placeOres(seed);
     this.human = this.addPlayer('You', PLAYER_COLORS[0], null);
-    const counts = {};
+    const names = nationNames(seed);
     lineup.forEach((type, b) => {
-      counts[type] = (counts[type] || 0) + 1;
-      this.addPlayer(`${BOT_TYPES[type].label} ${counts[type]}`, PLAYER_COLORS[(b + 1) % PLAYER_COLORS.length], type);
+      this.addPlayer(names[b % names.length] + (b < names.length ? '' : ` ${Math.floor(b / names.length) + 1}`), PLAYER_COLORS[(b + 1) % PLAYER_COLORS.length], type);
     });
     // Teams: rules.teams is a team number per player id (id 0 is the human). Absent or empty = free-for-all.
     const tm = this.rules.teams;

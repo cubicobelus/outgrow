@@ -905,7 +905,8 @@ function updateHud() {
     return `<span class="rm" title="${game.relLabel(s)}"><i style="background:rgb(${c.map(Math.round)})"></i></span>`;
   };
   tradingNow = trading;
-  const row = (p, r) => `<tr data-p="${p.id}"${p === me || game.teamsOn ? ` class="${p === me ? 'me ' : ''}${game.teamsOn ? 'mem' : ''}"` : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${mark(p)}</td>` +
+  const level = p => (p.isBot ? `<span class="lvtag">${LEVELS.find(l => l[0] === p.botType)[1]}</span>` : '');
+  const row = (p, r) => `<tr data-p="${p.id}"${p === me || game.teamsOn ? ` class="${p === me ? 'me ' : ''}${game.teamsOn ? 'mem' : ''}"` : ''}><td class="rank">${r}</td><td><span class="dot" style="background:rgb(${p.color})"></span>${p.name}${level(p)}${mark(p)}</td>` +
     `<td>${(p.tiles / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(p.troops)}</td></tr>`;
   if (game.teamsOn) {
     // Each team's row first (land share, troops), then its living members; phones list only your own team's members.
