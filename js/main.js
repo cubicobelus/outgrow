@@ -60,7 +60,9 @@ const recentTouch = () => performance.now() - lastTouch < 900; // browsers send 
 let msgTimer = 0, ended = false, watching = false, howFrom = 'menu';
 let outShown = false, outCard = false, teamRecorded = false, teamOver = false; // team games: the "You're out" card has been shown / the result was recorded
 let sendsSeen = new Set(); // team sends to the human still in flight, to announce their arrival
-let warned = new Set(); // attacks and boats on the human already announced
+let warned = new Map(); // attacks and boats on the human already announced -> seconds their warning still shows
+let alarmFor = null; // the newest of them, named in the red banner while its warning shows
+const ALARM_TIME = 4;
 let goalSaid = new Set(); // players or teams already announced as near the win, and 'time' for the last minute
 let lastPhase = null; // the phase seen last frame, to catch the start window ending
 
@@ -124,7 +126,7 @@ function load(lineup, human) {
   measureFree();
   renderer.resize();
   lastPhase = game.phase;
-  ended = false; watching = false; paused = false; acc = 0; warned = new Set(); goalSaid = new Set();
+  ended = false; watching = false; paused = false; acc = 0; clearAlarm(); goalSaid = new Set();
   outShown = false; outCard = false; sendsSeen = new Set(); teamRecorded = false; teamOver = false;
   document.body.classList.toggle('teams', game.teamsOn);
   el('board').classList.remove('show'); el('relBtn').classList.remove('on');
@@ -181,7 +183,7 @@ function startTutorial() {
   measureFree();
   renderer.resize();
   lastPhase = game.phase;
-  ended = false; watching = false; paused = false; acc = 0; warned = new Set();
+  ended = false; watching = false; paused = false; acc = 0; clearAlarm();
   setArmed(null);
   showMsg('', 0);
   setSpeed(1);
@@ -1205,17 +1207,45 @@ function drawGraph() {
   }
 }
 
-// A short warning the first time each attack or boat heads for the human.
+// A warning the first time each attack or boat heads for the human: the red banner, and marks on the map
+// (rings on it, or an arrow at the screen's edge when it is out of view). The camera is left alone.
 function warnIncoming() {
   const me = game.human;
   if (!me.alive) return;
   for (const x of [...game.attacks.filter(a => a.target === me.id), ...game.boats.filter(b => b.target === me.id)]) {
     if (warned.has(x)) continue;
-    warned.add(x);
-    showMsg(`${game.players[x.attacker ?? x.owner].name} is ${x.path ? 'sending a boat at' : 'attacking'} you!`, 2.5);
+    warned.set(x, ALARM_TIME);
+    alarmFor = x;
     el('hud').classList.remove('hit'); void el('hud').offsetWidth; el('hud').classList.add('hit');
   }
 }
+
+function clearAlarm() {
+  warned = new Map(); alarmFor = null;
+  showAlarm();
+}
+
+function showAlarm() {
+  const x = alarmFor, a = el('alarm'), t = x ? `${game.players[x.attacker ?? x.owner].name} ${x.path ? 'sends a boat at' : 'is attacking'} you: ${fmt(x.troops)} troops` : '';
+  if (a.textContent !== t) {
+    a.textContent = t; a.hidden = !t;
+    document.body.style.setProperty('--alarm', t ? `${a.offsetHeight + 6}px` : '0px');
+  }
+}
+
+// Counts the warnings down and hands the renderer what to mark: everything heading for you, with how long
+// its rings still show.
+function alarmTick(dt) {
+  const live = new Set(game.human.alive ? [...game.attacks, ...game.boats].filter(x => x.target === game.human.id) : []);
+  for (const [x, left] of warned) live.has(x) ? warned.set(x, Math.max(0, left - dt)) : warned.delete(x);
+  if (!warned.get(alarmFor)) alarmFor = null;
+  showAlarm();
+  renderer.threats = [...warned].map(([x, left]) => ({ x, left }));
+  if (renderer.threats.length) renderer.covered = COVER.map(id => el(id)).filter(n => n.offsetParent !== null || n.offsetWidth).map(n => n.getBoundingClientRect());
+}
+// What an arrow at the screen's edge must stay clear of.
+const COVER = ['hud', 'side', 'board', 'bottom', 'build', 'buildToggle', 'zoomctl', 'pauseBtn', 'pauseToggle', 'speedBtn', 'relBtn', 'alarm', 'msg'];
+new ResizeObserver(() => document.body.style.setProperty('--side', `${el('side').offsetWidth}px`)).observe(el('side'));
 
 // Says once when a player (or a team) nears the share of land that wins, and once when a minute is left.
 const NEAR_WIN = 0.15; // this far below winShare counts as near
@@ -1316,6 +1346,7 @@ function frame(now) {
     const t = `Place ${BUILD_NAMES[armed]} ${fmt(game.price(game.human, armed))}`;
     if (el('placeOk').textContent !== t) el('placeOk').textContent = t;
   }
+  if (inGame) alarmTick(dt);
   renderer.draw(dt);
   if (inGame) {
     updateHud(); updateTip();

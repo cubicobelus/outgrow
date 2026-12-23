@@ -110,6 +110,10 @@ body.phone.portrait #placeBar button { flex: 1; }
 body.placing #board.show, body.placing #coach { display: none; }
 #msg, #paused, #start { position: fixed; top: calc(14px + var(--st)); left: 50%; transform: translateX(-50%); background: rgba(14, 21, 33, 0.92); padding: 8px 14px; border-radius: 6px; pointer-events: none; z-index: 5; }
 #msg, #paused { top: calc(56px + var(--st)); }
+/* Long messages wrap instead of reaching under the leaderboard (--side: its width, set in main.js). */
+#msg, #alarm { width: max-content; max-width: max(260px, calc(100% - 2 * (var(--side, 360px) + 20px))); text-align: center; }
+/* You are under attack: its own banner, so it and an ordinary message never replace each other. */
+#alarm { position: fixed; top: calc(12px + var(--st)); left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none; padding: 7px 13px; border-radius: 8px; background: rgb(176, 32, 24); border: 1px solid #ff8a78; color: #fff; font-weight: 700; box-shadow: 0 0 22px rgba(255, 70, 50, 0.55); }
 #start { font-weight: 600; color: var(--gold); }
 
 #coach { position: fixed; top: calc(14px + var(--st)); left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 20px); background: rgba(14, 21, 33, 0.92); border: 1px solid var(--gold); padding: 8px 10px 8px 14px; border-radius: 6px; }
@@ -290,6 +294,11 @@ body.phone #msg, body.phone #paused, body.phone #start { top: calc(64px + var(--
 /* Messages use the width left of the button column, so a long one stays short. */
 body.phone #msg { width: fit-content; margin: 0 auto; transform: none; left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); max-width: 480px; }
 body.phone.portrait #msg { right: calc(var(--pw) + 20px + var(--sr)); }
+/* The attack banner takes the same place; a message moves down below it (--alarm: its height, set in main.js). */
+body.phone #alarm { top: calc(64px + var(--st)); width: fit-content; margin: 0 auto; transform: none; left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); max-width: 480px; padding: 6px 10px; font-size: 13px; }
+body.phone.teams #alarm { top: calc(82px + var(--st)); }
+body.phone.portrait #alarm { right: calc(var(--pw) + 20px + var(--sr)); }
+body.phone #msg { translate: 0 var(--alarm, 0px); }
 
 /* Bottom rows: shares, builds; no panel background so the buttons keep their size. */
 body.phone #bottom { transform: none; padding: 0; gap: 0; background: none; border: 0; bottom: calc(10px + var(--sb)); left: calc(10px + var(--sl)); width: auto; }

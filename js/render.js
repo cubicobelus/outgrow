@@ -25,6 +25,8 @@ class Renderer {
     this.touched = false;           // the player has zoomed or panned this match
     this.ease = null;               // the one-off camera ease to the start (phone)
     this.sized = false;
+    this.threats = [];              // attacks and boats heading for the human: { x, left: seconds its rings still show }
+    this.covered = [];              // screen boxes of the panels, which the edge arrows stay clear of
     this.arrows = new WeakMap();    // attack -> its front arrows, refreshed a few times a second
   }
 
@@ -255,6 +257,7 @@ class Renderer {
     this.drawTransfers();
     this.drawBoats();
     this.drawBuildOverlay();
+    this.drawThreats();
   }
 
   // A player's name centred at (x, y).
@@ -752,6 +755,65 @@ class Renderer {
       }
       this.pill(x, y, fmt(a.troops), g.players[a.attacker].color, a.target === g.human.id, a.attacker === g.human.id);
     }
+  }
+
+  // Where a threat is, in canvas pixels: a boat on its route, or the middle of an attack's front.
+  threatAt(x) {
+    const g = this.game, v = this.view;
+    let tx, ty;
+    if (x.path) { const i = x.path[Math.min(x.path.length - 1, Math.floor(x.pos))]; tx = i % g.w; ty = Math.floor(i / g.w); }
+    else if (x.fx !== undefined) { tx = x.fx; ty = x.fy; }
+    else { const s = this.arrowSpots(x); if (!s.length) return null; [tx, ty] = s[s.length >> 1]; }
+    return { x: v.x + (tx + 0.5) * v.scale, y: v.y + (ty + 0.5) * v.scale };
+  }
+
+  // Everything heading for you: pulsing rings on it while its warning shows, or, for as long as it is out of view,
+  // an arrow at the screen's edge pointing to it. Red with a white edge, since your own land may be red.
+  drawThreats() {
+    const ctx = this.ctx, k = this.dpr, W = this.canvas.width, H = this.canvas.height, drawn = this.edgeArrows = [];
+    for (const { x, left } of [...this.threats].sort((a, b) => b.x.troops - a.x.troops)) {
+      const p = this.threatAt(x);
+      if (!p) continue;
+      if (p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H) {
+        if (left <= 0) continue;
+        const beat = 0.5 + 0.5 * Math.sin(performance.now() / 160), fade = Math.min(1, left);
+        for (const [r, a] of [[28 + 4 * beat, 1], [44 + 10 * beat, 0.6]]) for (const [col, w] of [['255, 255, 255', 8], ['214, 30, 20', 4]]) {
+          ctx.strokeStyle = `rgba(${col}, ${a * fade})`; ctx.lineWidth = w * k;
+          ctx.beginPath(); ctx.arc(p.x, p.y, r * k, 0, Math.PI * 2); ctx.stroke();
+        }
+        continue;
+      }
+      const at = this.edgeSpot(p);
+      if (drawn.some(d => Math.hypot(d.x - at.x, d.y - at.y) < 48 * k)) continue; // the bigger one already points there
+      drawn.push(at);
+      ctx.save();
+      ctx.translate(at.x, at.y);
+      ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * k;
+      ctx.fillStyle = '#d61e14'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3 * k;
+      ctx.beginPath(); ctx.arc(0, 0, 19 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.rotate(at.ang);
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.moveTo(12 * k, 0); ctx.lineTo(-7 * k, -10 * k); ctx.lineTo(-3 * k, 0); ctx.lineTo(-7 * k, 10 * k); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      this.pill(at.x, at.y + 31 * k, fmt(x.troops), [255, 70, 50], true);
+    }
+  }
+
+  // The spot for an arrow to p: on the line from the middle of the screen, as far out as the screen's edge and
+  // the panels allow.
+  edgeSpot(p) {
+    const k = this.dpr, W = this.canvas.width, H = this.canvas.height, r = this.canvas.getBoundingClientRect();
+    const cx = W / 2, cy = H / 2, ang = Math.atan2(p.y - cy, p.x - cx), dx = Math.cos(ang), dy = Math.sin(ang);
+    const free = (x, y) => { // the arrow and the troops under it
+      const l = (x / k) - 24, t = (y / k) - 24, rt = (x / k) + 24, b = (y / k) + 42;
+      return l >= 4 && t >= 4 && rt <= W / k - 4 && b <= H / k - 4 &&
+        !this.covered.some(c => l < c.right - r.left + 2 && rt > c.left - r.left - 2 && t < c.bottom - r.top + 2 && b > c.top - r.top - 2);
+    };
+    let d = Math.hypot(W, H) / 2;
+    while (d > 0 && !free(cx + dx * d, cy + dy * d)) d -= 4 * k;
+    return { x: cx + dx * Math.max(0, d), y: cy + dy * Math.max(0, d), ang };
   }
 
   // Where an attack meets its target: for sampled front tiles, the tile and the direction the front
