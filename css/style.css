@@ -281,6 +281,7 @@ body.phone #side, body.phone .side-row { display: contents; }
 body.phone #side button, body.phone #zoomctl button, body.phone #bottom button, body.phone #build button, body.phone #buildToggle { min-width: 44px; min-height: 44px; }
 body.phone #side button, body.phone #zoomctl button { position: fixed; width: var(--pw); height: 44px; padding: 0 4px; }
 body.phone #zoomctl button { position: static; }
+body.phone #zoomIn, body.phone #zoomOut { display: none; } /* pinch zooms; Fit stays */
 body.phone #zoomctl { display: flex; flex-direction: column; gap: 6px; padding: 0; background: none; border: 0; right: calc(10px + var(--sr)); left: auto; bottom: auto; width: var(--pw); }
 
 /* Compact HUD: one line (clock, troops with the growth bar, gold); a tap opens the full list. */
