@@ -2,7 +2,7 @@
 // The terrain is made again from the map id and seed; everything else in the Game is written out as it is.
 
 const SAVE_KEY = 'outgrow.save';
-const SAVE_VERSION = 1; // raise it when Game or its players, attacks, boats or buildings change shape: older saves are then dropped
+const SAVE_VERSION = 2; // raise it when Game or its players, attacks, boats or buildings change shape: older saves are then dropped
 // Made again on load: the terrain, the random source (its state is kept) and the scratch space of the searches.
 const SAVE_SKIP = ['map', 'rand', 'seaId', 'seaSize', 'bfsPrev', 'bfsMark', 'bfsStamp'];
 const SAVE_ARRAYS = { Int16Array, Float32Array, Float64Array, Int32Array, Uint8Array };

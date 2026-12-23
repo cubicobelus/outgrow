@@ -137,7 +137,7 @@ function showGame() {
   outShown = false; outCard = false; sendsSeen = new Set(); teamRecorded = false; teamOver = false;
   document.body.classList.toggle('teams', game.teamsOn);
   el('board').classList.remove('show'); el('relBtn').classList.remove('on');
-  setArmed(null);
+  setArmed(null); pactAsk = -1;
   showMsg('', 0);
 }
 
@@ -566,6 +566,36 @@ function assistTile(clientX, clientY) {
 }
 
 // A tap or click on a teammate's land: send them the chosen share of your troops, or say why not.
+let pactAsk = -1; // the ally whose land you clicked: the bar asks whether to break the alliance
+function pactTick() {
+  const h = game.human;
+  for (const n of game.pactNews.splice(0)) {
+    const who = game.players[n.id].name;
+    showMsg(n.what === 'left' ? `${who} leaves your alliance. It ends in ${game.rules.allyNotice} seconds.` : `Your alliance with ${who} is over.`, 5);
+    if (n.what === 'left') sound.play('alarm');
+  }
+  const p = pactAsk >= 0 ? game.pactOf(h.id, pactAsk) : null;
+  if (!p || p.ends !== null) pactAsk = -1;
+  const id = pactAsk >= 0 ? pactAsk : game.offer ? game.offer.id : -1, bar = el('pactBar');
+  bar.hidden = id < 0 || armed !== null || ended;
+  if (bar.hidden) return;
+  const set = (k, t) => { if (el(k).textContent !== t) el(k).textContent = t; };
+  set('pactText', pactAsk >= 0 ? `${game.players[id].name} is your ally. Break the alliance?` : `${game.players[id].name} offers an alliance: no attacks on each other`);
+  set('pactYes', pactAsk >= 0 ? 'Break' : 'Accept');
+  set('pactNo', pactAsk >= 0 ? 'Keep' : 'No');
+}
+function answerPact(yes) {
+  if (pactAsk >= 0) {
+    if (yes && game.breakPact(pactAsk)) showMsg(`Your alliance with ${game.players[pactAsk].name} ends in ${game.rules.allyNotice} seconds.`, 5);
+    pactAsk = -1;
+  } else if (game.offer) {
+    const who = game.players[game.offer.id].name;
+    if (!yes) game.declineOffer();
+    else if (game.acceptOffer()) showMsg(`You and ${who} are allies.`, 4);
+  }
+  pactTick();
+}
+
 function sendToMate(q) {
   const me = game.human;
   if (game.sendTroops(me, q, me.troops * share)) return;
@@ -597,6 +627,13 @@ function clickTile(clientX, clientY, touch) {
   const target = game.owner[i];
   if (target === me.id) return;
   if (game.teamsOn && target !== NEUTRAL && game.ally(me.id, target)) { sendToMate(game.players[target]); return; } // never an attack
+  const pact = target === NEUTRAL ? null : game.pactOf(me.id, target);
+  if (pact) { // never an attack
+    if (pact.ends === null) pactAsk = target;
+    else showMsg(`Your alliance with ${game.players[target].name} ends in ${Math.ceil(pact.ends - game.time)} seconds.`, 2.5);
+    return;
+  }
+  pactAsk = -1;
   const troops = me.troops * share;
   // Land on a landmass we already hold a piece of, and a player we touch, is attacked over land from
   // anywhere on it; otherwise land that connects to ours is attacked over land; anything else needs a boat.
@@ -768,6 +805,8 @@ el('build').addEventListener('click', e => {
 // Touch placing: the place bar under the ghost's tap. Place builds it; Cancel (or the armed button again) drops it.
 el('placeOk').addEventListener('click', () => { if (armed && ghost >= 0) buildAt(ghost); });
 el('placeCancel').addEventListener('click', () => setArmed(null));
+el('pactYes').addEventListener('click', () => answerPact(true));
+el('pactNo').addEventListener('click', () => answerPact(false));
 el('shares').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setShare(+b.dataset.share); });
 el('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
 el('speedBtn').addEventListener('click', () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]));
@@ -965,6 +1004,7 @@ function updateHud() {
     if (p === me || !dip) return '';
     const s = game.standing(me.id, p.id), k = Math.abs(s) / 100, g = 150;
     const c = s < 0 ? [g + (224 - g) * k, g - (g - 83) * k, g - (g - 63) * k] : [g - (g - 76) * k, g + (196 - g) * k, g - (g - 106) * k];
+    if (game.pactOf(me.id, p.id)) return '<span class="lvtag ally">Ally</span>';
     return `<span class="rm" title="${game.relLabel(s)}"><i style="background:rgb(${c.map(Math.round)})"></i></span>`;
   };
   tradingNow = trading;
@@ -1045,7 +1085,7 @@ function updateTip() {
   }
   if (rowTip >= 0 && game.rules.relations && mode === 'game' && rowTip !== game.human.id && game.players[rowTip]) {
     const q = game.players[rowTip], R = game.rules;
-    tip.innerHTML = `<b>${esc(q.name)}</b><div>${game.relLabel(game.standing(game.human.id, rowTip))}${tradingNow.has(rowTip) ? ` <span style="color:var(--gold)">+${R.relTrade} gold/s, +${Math.round(R.relTradeCap * 100)}% troop cap</span>` : ''}</div>`;
+    tip.innerHTML = `<b>${esc(q.name)}</b><div>${game.relWord(game.human.id, rowTip)}${tradingNow.has(rowTip) ? ` <span style="color:var(--gold)">+${R.relTrade} gold/s, +${Math.round(R.relTradeCap * 100)}% troop cap</span>` : ''}</div>`;
     tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight;
     tip.style.left = Math.max(8, rowX - w - 16) + 'px';
@@ -1061,7 +1101,7 @@ function relRow(q) {
   if (!R.relations || !h || q === h) return '';
   const s = game.standing(h.id, q.id), k = Math.abs(s) / 100, g = 150;
   const c = s < 0 ? [g + (224 - g) * k, g - (g - 83) * k, g - (g - 63) * k] : [g - (g - 76) * k, g + (196 - g) * k, g - (g - 106) * k];
-  return `<div class="r"><span>Relation</span><span style="color:rgb(${c.map(Math.round)})">${game.relLabel(s)} (${Math.round(s)})</span></div>` +
+  return `<div class="r"><span>Relation</span><span style="color:rgb(${c.map(Math.round)})">${game.relWord(h.id, q.id)} (${Math.round(s)})</span></div>` +
     (tradingNow.has(q.id) ? `<div class="r"><span></span><span style="color:var(--gold)">trades +${R.relTrade} gold/s, +${Math.round(R.relTradeCap * 100)}% cap</span></div>` : '');
 }
 
@@ -1336,7 +1376,7 @@ function alarmTick(dt) {
   if (renderer.threats.length) renderer.covered = COVER.map(id => el(id)).filter(n => n.offsetParent !== null || n.offsetWidth).map(n => n.getBoundingClientRect());
 }
 // What an arrow at the screen's edge must stay clear of.
-const COVER = ['hud', 'side', 'board', 'bottom', 'build', 'buildToggle', 'zoomctl', 'pauseBtn', 'pauseToggle', 'speedBtn', 'relBtn', 'alarm', 'msg'];
+const COVER = ['hud', 'side', 'board', 'bottom', 'build', 'buildToggle', 'zoomctl', 'pauseBtn', 'pauseToggle', 'speedBtn', 'relBtn', 'alarm', 'msg', 'pactBar'];
 new ResizeObserver(() => document.body.style.setProperty('--side', `${el('side').offsetWidth}px`)).observe(el('side'));
 
 // Says once when a player (or a team) nears the share of land that wins, and once when a minute is left.
@@ -1439,7 +1479,7 @@ function frame(now) {
     const t = `Place ${BUILD_NAMES[armed]} ${fmt(game.price(game.human, armed))}`;
     if (el('placeOk').textContent !== t) el('placeOk').textContent = t;
   }
-  if (inGame) alarmTick(dt);
+  if (inGame) { alarmTick(dt); pactTick(); } else el('pactBar').hidden = true;
   renderer.draw(dt);
   if (inGame) {
     updateHud(); updateTip();

@@ -18,7 +18,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 /* Game UI is not text: no selection, callout or tap flash. Buttons and panels use taps, not double-tap zoom (page pinch-zoom stays). */
 body { -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #mapSearch { -webkit-user-select: text; user-select: text; }
-button, .panel, #coach, #placeBar, .screen { touch-action: manipulation; }
+button, .panel, #coach, #placeBar, #pactBar, .screen { touch-action: manipulation; }
 #map { position: fixed; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
 body.in-menu #map { cursor: default; }
 body.in-menu #hud, body.in-menu #side, body.in-menu #bottom, body.in-menu #build { display: none; }
@@ -104,13 +104,17 @@ body.in-menu #zoomctl { display: none; }
 @media (max-width: 1359px) and (min-width: 701px) { #build { right: 50%; transform: translateX(50%); bottom: calc(64px + var(--sb)); } }
 
 /* Touch placing: Place / Cancel just above the bottom rows. */
-#placeBar { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(64px + var(--sb)); display: flex; gap: 8px; padding: 6px; white-space: nowrap; }
-#placeBar[hidden] { display: none; }
-#placeBar button { min-width: 44px; min-height: 44px; padding: 0 16px; margin: 0; font-size: 14px; }
-@media (max-width: 1359px) and (min-width: 701px) { #placeBar { bottom: calc(124px + var(--sb)); } }
-body.phone #placeBar { bottom: calc(60px + var(--sb)); }
-body.phone.portrait #placeBar { bottom: calc(114px + var(--sb)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); transform: none; }
+#placeBar, #pactBar { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(64px + var(--sb)); display: flex; gap: 8px; padding: 6px; white-space: nowrap; }
+#placeBar[hidden], #pactBar[hidden] { display: none; }
+#placeBar button, #pactBar button { min-width: 44px; min-height: 44px; padding: 0 16px; margin: 0; font-size: 14px; }
+@media (max-width: 1359px) and (min-width: 701px) { #placeBar, #pactBar { bottom: calc(124px + var(--sb)); } }
+body.phone #placeBar, body.phone #pactBar { bottom: calc(60px + var(--sb)); }
+body.phone.portrait #placeBar, body.phone.portrait #pactBar { bottom: calc(114px + var(--sb)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); transform: none; }
 body.phone.portrait #placeBar button { flex: 1; }
+#pactBar { align-items: center; }
+#pactText { padding: 0 8px; }
+body.phone.portrait #pactText { flex: 1; white-space: normal; font-size: 13px; line-height: 1.25; }
+.lvtag.ally { color: #6fdc9a; border-color: #3f9c66; }
 body.placing #board.show, body.placing #coach { display: none; }
 #msg, #paused, #start { position: fixed; top: calc(14px + var(--st)); left: 50%; transform: translateX(-50%); background: rgba(14, 21, 33, 0.92); padding: 8px 14px; border-radius: 6px; pointer-events: none; z-index: 5; }
 #msg, #paused { top: calc(56px + var(--st)); }

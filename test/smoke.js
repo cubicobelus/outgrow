@@ -1306,6 +1306,39 @@ check('teams: a bot sends nothing back to a player that sent to it in the last 1
   return 'nothing for 3.5 s, then ' + Math.round(r.late);
 });
 
+// A human and a bot on touching land, on good terms, in the once-a-second pass.
+const PACT = `const g = duel({ relations: true }), h = g.players[0], b = g.players[1];
+    disc(g, b, g.cx + 6, g.cy, 7); disc(g, h, g.cx - 6, g.cy, 5); g.human.nextThink = 0; b.botType = 'hard'; g.rel.fill(0); g.addStanding(0, 1, 50);`;
+check('alliance: a friendly neighbour offers one; it blocks attacks both ways and brings troops home', () => {
+  const r = rb(`(function () { ${PACT}
+    steps(g, 0.9); const early = !!g.offer; g.addStanding(0, 1, 6); steps(g, 1.1);
+    const offer = g.offer && g.offer.id, before = g.touches(0, 1), t0 = h.troops;
+    const army = h.troops + b.troops; g.attacks.push({ attacker: 1, target: 0, troops: 500 }); g.acceptOffer();
+    const home = g.attacks.length === 0;
+    return { early, offer, before, home, a: g.launchAttack(h, 1, 1000), b: g.launchAttack(b, 0, 1000), boat: g.sendBoat(b, 0, null, 1000), foe: isFoe(g, 1, 0), other: isFoe(g, 1, 2), word: g.relWord(0, 1) };
+  })()`);
+  assert(!r.early && r.offer === 1, 'offer: ' + JSON.stringify(r));
+  assert(r.before && r.home && r.a === false && r.b === false && r.boat === false && r.foe === false && r.other === true && r.word === 'Ally', JSON.stringify(r));
+});
+check('alliance: breaking it holds for 10 s, costs standing, and then attacks work again', () => {
+  const r = rb(`(function () { ${PACT}
+    g.addStanding(0, 1, 6); steps(g, 1.1); g.acceptOffer(); const s0 = g.standing(0, 1);
+    g.breakPact(1); const drop = s0 - g.standing(0, 1); steps(g, 8); const held = !g.launchAttack(h, 1, 1000);
+    steps(g, 3.5); const news = g.pactNews.map(n => n.what).join(); return { drop, held, after: g.launchAttack(h, 1, 1000), news, offer: g.offer };
+  })()`);
+  assert(r.drop === 45 && r.held && r.after === true && r.news === 'ended' && r.offer === null, JSON.stringify(r));
+});
+check('alliance: a no is respected, 2 at most, none to a giant, and allies leave a giant', () => {
+  const r = rb(`(function () { ${PACT}
+    g.addStanding(0, 1, 6); steps(g, 1.1); g.declineOffer(); steps(g, 60); const nagged = !!g.offer;
+    g.askedAt = {}; g.rules.allyMax = 0; steps(g, 1.1); const over = !!g.offer; g.rules.allyMax = 2; steps(g, 1.1); const again = !!g.offer;
+    g.acceptOffer(); g.rules.allyFear = 0; steps(g, 1.1); const left = g.pactNews.map(n => n.what).join(); steps(g, 11);
+    g.askedAt = {}; g.addStanding(0, 1, 100); g.rules.allyBig = 0; steps(g, 1.1);
+    return { nagged, over, again, left, gone: g.pacts.length === 0, giant: !!g.offer };
+  })()`);
+  assert(!r.nagged && !r.over && r.again && r.left === 'left' && r.gone && !r.giant, JSON.stringify(r));
+});
+
 // Saves a match in the middle, loads it in a fresh sandbox and plays both on: every later moment must be the same.
 function saveCheck(name, make) {
   check(`save: ${name} carries on exactly the same after a save`, () => {

@@ -44,6 +44,10 @@ class Game {
     this.dirty = new Set();
     this.time = 0;
     this.relNext = 0;               // game time of the next once-a-second relations pass
+    this.pacts = [];                // the human's alliances: { id: the bot, since, ends: when a broken one runs out, or null }
+    this.offer = null;              // a bot asking for one: { id, until }
+    this.askedAt = {};              // bot id -> when it may ask again
+    this.pactNews = [];             // for the page to announce: { id, what: 'left' | 'ended' }
     this.phase = 'start';
     this.startLeft = this.rules.spawnTime;
     this.landTiles = 0;
@@ -87,9 +91,75 @@ class Game {
     this.sendStats = { sent: 0, taken: 0, returned: 0, lost: 0 };
   }
 
-  // Players a and b (ids) are on the same side: the same player, or teammates in a team game.
+  // Players a and b (ids) are on the same side: the same player, teammates in a team game, or in an alliance.
   ally(a, b) {
-    return a === b || (this.teamsOn && a >= 0 && b >= 0 && this.players[a].team === this.players[b].team);
+    return a === b || (this.pacts.length > 0 && this.pactOf(a, b) !== null) || (this.teamsOn && a >= 0 && b >= 0 && this.players[a].team === this.players[b].team);
+  }
+
+  // ---- Alliances between the human and bots (Diplomacy) ----------------------------------------
+  pactOf(a, b) {
+    const h = this.human.id, o = a === h ? b : b === h ? a : -1;
+    if (o < 0) return null;
+    for (const p of this.pacts) if (p.id === o) return p;
+    return null;
+  }
+
+  // The human takes the open offer: the pact starts, and troops on their way between the two go home.
+  acceptOffer() {
+    const o = this.offer, h = this.human;
+    if (!o) return false;
+    this.offer = null;
+    this.askedAt[o.id] = this.time + this.rules.allyAgain;
+    this.pacts.push({ id: o.id, since: this.time, ends: null });
+    this.attacks = this.attacks.filter(a => {
+      if (!((a.attacker === h.id && a.target === o.id) || (a.attacker === o.id && a.target === h.id))) return true;
+      this.players[a.attacker].troops += a.troops;
+      return false;
+    });
+    return true;
+  }
+
+  declineOffer() {
+    if (this.offer) this.askedAt[this.offer.id] = this.time + this.rules.allyAgain;
+    this.offer = null;
+  }
+
+  // The human ends an alliance: it holds for allyNotice more seconds, and the bot and its friends think less of you.
+  breakPact(id) {
+    const p = this.pactOf(this.human.id, id);
+    if (!p || p.ends !== null) return false;
+    p.ends = this.time + this.rules.allyNotice;
+    this.askedAt[id] = p.ends + this.rules.allyAgain;
+    this.hitStanding(this.human.id, id, this.rules.allyCost);
+    return true;
+  }
+
+  // Once a second: broken alliances run out, bots leave when they have a reason, and a friendly neighbour may offer one.
+  stepPacts() {
+    const R = this.rules, h = this.human, n = this.pactNews;
+    const share = h.tiles / this.landTiles;
+    this.pacts = this.pacts.filter(p => {
+      if (!h.alive || !this.players[p.id].alive) return false;
+      if (p.ends !== null && this.time >= p.ends) { n.push({ id: p.id, what: 'ended' }); return false; }
+      if (p.ends === null && botLeaves(this, this.players[p.id], share)) {
+        p.ends = this.time + R.allyNotice;
+        this.askedAt[p.id] = p.ends + R.allyAgain;
+        this.addStanding(h.id, p.id, Math.min(0, -this.standing(h.id, p.id))); // no longer a friend
+        n.push({ id: p.id, what: 'left' });
+      }
+      return true;
+    });
+    const o = this.offer, can = b => b.alive && h.nbrs.has(b.id) && botWouldAlly(this, b, share);
+    if (!h.alive || !h.spawned || !h.nbrs) { this.offer = null; return; }
+    if (o && (this.time >= o.until || !can(this.players[o.id]))) this.declineOffer();
+    if (this.offer || this.pacts.length >= R.allyMax) return;
+    let best = null;
+    for (const id of h.nbrs) {
+      const b = this.players[id];
+      if (this.pactOf(h.id, id) || this.time < (this.askedAt[id] || 0) || !can(b)) continue;
+      if (!best || this.standing(h.id, id) > this.standing(h.id, best.id)) best = b;
+    }
+    if (best) this.offer = { id: best.id, until: this.time + R.allyOffer };
   }
 
   // The owners of the land touching p's border (4 neighbours), other than p and neutral.
@@ -205,6 +275,9 @@ class Game {
     const n = this.relN, v = Math.max(-100, Math.min(100, this.rel[a * n + b] + d));
     this.rel[a * n + b] = v; this.rel[b * n + a] = v;
   }
+
+  // The word for where a and b stand.
+  relWord(a, b) { return this.pactOf(a, b) ? 'Ally' : this.relLabel(this.standing(a, b)); }
 
   relLabel(s) {
     const R = this.rules;
@@ -879,7 +952,7 @@ class Game {
     this.stepBoats();
     if (this.transfers.length) this.stepTransfers();
     if (this.teamsOn && this.time >= this.teamNetNext - 1e-9) { this.teamNetNext = this.time + 1; this.stepTeamNet(); }
-    if (this.rules.relations && this.time >= this.relNext - 1e-9) { this.relNext = this.time + 1; this.stepRelations(); }
+    if (this.rules.relations && this.time >= this.relNext - 1e-9) { this.relNext = this.time + 1; this.stepRelations(); if (this.rules.alliances && this.human.isBot === false && this.human.spawned) this.stepPacts(); }
     if (this.rules.buildings) { this.stepBuildings(); this.stepShips(); }
     for (const p of this.players) if (p.tiles > p.peak) p.peak = p.tiles;
     if (this.ticks++ % this.sampleEvery === 0) this.record();

@@ -104,6 +104,15 @@ const ECON = {
   relFriend: 40,       // standing of Friendly (friends trade and bots spare them)
   relClose: 75,        // standing of Close
   relWar: -50,         // standing of War or worse
+  // Alliances (Diplomacy only, between the human and bots): a friendly neighbour offers one, and neither can attack the other while it lasts.
+  alliances: true,
+  allyMax: 2,          // alliances you can hold at once
+  allyOffer: 15,       // seconds an offer stays open
+  allyAgain: 120,      // seconds before the same bot asks again after a no, no answer or a break
+  allyNotice: 10,      // a broken alliance still holds for this many seconds, whoever broke it
+  allyBig: 0.35,       // with this share of the land or more you get no new offers...
+  allyFear: 0.5,       // ...and with this much your allies leave
+  allyCost: 3,         // breaking one yourself costs standing like this many attacks, with the ripple to its friends
   teamNetGold: 0.10,   // team games: share more gold for each teammate in your touching group (see teamNetMax)
   teamNetCap: 0.04,    // ...and this share more troop cap for each of them
   teamNetMax: 3,       // ...counting at most this many teammates (a group is teammates whose land touches in a chain)

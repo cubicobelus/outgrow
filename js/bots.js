@@ -145,6 +145,18 @@ function reason(game, p, q, cap) {
   return q.tiles < RELFINISH || q.troops < 0.3 * p.troops || p.troops >= 0.9 * cap && !game.touches(p.id, NEUTRAL);
 }
 
+// Alliances with the human (Game.stepPacts); `share` is the human's part of the land.
+// A bot offers one at the standing where it would leave the human alone anyway, unless the human is getting too big.
+function botWouldAlly(game, p, share) {
+  return share < game.rules.allyBig && game.standing(p.id, game.human.id) >= CALM[p.botType] && !game.sendingAt(p.id, game.human.id) && !game.sendingAt(game.human.id, p.id);
+}
+// It leaves when the human holds too much, has soured on its friends, or is the only one left to fight.
+function botLeaves(game, p, share) {
+  if (share >= game.rules.allyFear || game.standing(p.id, game.human.id) < CALM[p.botType] - 20) return true;
+  if (game.players.filter(q => q.alive && q.spawned).length <= 2) return true;
+  return p.troops >= 0.85 * game.capOf(p) && !game.touches(p.id, NEUTRAL) && !neighbourIds(game, p).length && !game.hasCoast(p);
+}
+
 const AVG_TERRAIN = 1.3; // rough average terrain multiplier, for estimates only
 
 function density(q) { return q.troops / Math.max(1, q.tiles); }
@@ -159,8 +171,8 @@ function neighbourIds(game, p) {
 }
 
 // ---- Team games (P30.6 to P30.9). Everything here runs only with game.teamsOn; free-for-all never gets in. ----
-// Whether player b (an id) is an enemy of player a (an id): always in free-for-all, never a teammate.
-function isFoe(game, a, b) { return !game.teamsOn || !game.ally(a, b); }
+// Whether player b (an id) is an enemy of player a (an id): not a teammate and not an ally of the human.
+function isFoe(game, a, b) { return !game.ally(a, b); }
 // Whether p plays as a team: team games only, and not a team listed in rules.noTeamPlay (a test switch).
 function teamPlay(game, p) { return game.teamsOn && !(game.rules.noTeamPlay && game.rules.noTeamPlay.includes(p.team)); }
 // Teammates' attacks and boats aimed at q (not counting p's own).
