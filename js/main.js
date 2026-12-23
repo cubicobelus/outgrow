@@ -583,6 +583,7 @@ function pactTick() {
   set('pactText', pactAsk >= 0 ? `${game.players[id].name} is your ally. Break the alliance?` : `${game.players[id].name} offers an alliance: no attacks on each other`);
   set('pactYes', pactAsk >= 0 ? 'Break' : 'Accept');
   set('pactNo', pactAsk >= 0 ? 'Keep' : 'No');
+  el('pactYes').className = pactAsk >= 0 ? '' : 'primary'; el('pactNo').className = pactAsk >= 0 ? 'primary' : '';
 }
 function answerPact(yes) {
   if (pactAsk >= 0) {
