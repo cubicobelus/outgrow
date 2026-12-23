@@ -65,6 +65,9 @@ body.in-menu #zoomctl { display: none; }
 #board td { padding: 1px 6px; white-space: nowrap; }
 #board td.rank { color: var(--dim); padding-left: 0; }
 #board tr.gap td { padding: 0; line-height: 0.6; color: var(--dim); }
+#board tr.more td { padding-top: 2px; padding-bottom: 2px; color: var(--dim); }
+#board #moreBtn { padding: 1px 9px; font-size: 12px; color: var(--dim); background: transparent; }
+#moreDots { margin-right: 10px; }
 #board td:nth-child(n+3) { text-align: right; }
 #board tr.team td { padding-top: 4px; font-weight: 700; }
 #board tr.team.mine { color: var(--gold); }

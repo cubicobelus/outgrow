@@ -34,7 +34,11 @@
 </div>
 
 <div id="side" class="panel">
-  <table id="board"></table>
+  <table id="board">
+    <tbody id="boardTop"></tbody>
+    <tbody id="boardMore" hidden><tr class="more"><td></td><td colspan="3"><span id="moreDots">&middot;&middot;&middot;</span><button id="moreBtn"></button></td></tr></tbody>
+    <tbody id="boardMe"></tbody>
+  </table>
   <div class="side-row">
     <div id="speeds" class="seg"><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button><button data-speed="8">8x</button><button data-speed="16">16x</button></div>
     <button id="speedBtn" title="Game speed: tap to change">1x</button>

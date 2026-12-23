@@ -756,6 +756,7 @@ el('pauseBtn').addEventListener('click', () => setPaused(true));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && mode === 'game' && !ended && !paused) setPaused(true);
 });
+el('moreBtn').addEventListener('click', () => { boardAll = !boardAll; el('moreBtn').blur(); });
 el('relBtn').addEventListener('click', () => el('relBtn').classList.toggle('on', el('board').classList.toggle('show')));
 // Hover a leaderboard row for the standing word and trade gold, in the #tip style.
 let rowTip = -1, rowX = 0, rowY = 0;
@@ -847,6 +848,10 @@ window.addEventListener('orientationchange', () => { updatePhone(); renderer.res
 
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
+let boardAll = false; // laptop leaderboard: every player is listed, not just the top 5 and you
+// The rows are rewritten all the time; the row with the button between them is not, so a click on it always lands.
+function setRows(top, below, more) { el('boardTop').innerHTML = top; el('boardMe').innerHTML = below; el('boardMore').hidden = !more; }
+
 function updateHud() {
   const me = game.human, cap = game.capOf(me);
   el('troops').textContent = `${fmt(me.troops)} / ${fmt(cap)}`;
@@ -921,16 +926,18 @@ function updateHud() {
     const teams = Array.from({ length: game.teamCount }, (_, t) => ({ t, land: game.teamLand(t), troops: alive.filter(p => p.team === t).reduce((a, p) => a + p.troops, 0) }))
       .sort((a, b) => b.land - a.land || a.t - b.t);
     el('board').classList.remove('rel');
-    el('board').innerHTML = teams.map((T, k) => `<tr class="team${T.t === me.team ? ' mine' : ''}"><td class="rank">${k + 1}</td><td>${badgeHtml(T.t)}${TEAM_NAMES[T.t]} team</td>` +
+    setRows(teams.map((T, k) => `<tr class="team${T.t === me.team ? ' mine' : ''}"><td class="rank">${k + 1}</td><td>${badgeHtml(T.t)}${TEAM_NAMES[T.t]} team</td>` +
       `<td>${(T.land / game.landTiles * 100).toFixed(1)}%</td><td>${fmt(T.troops)}</td></tr>` +
-      (phoneUi && T.t !== me.team ? '' : alive.filter(p => p.team === T.t).map(p => row(p, '')).join(''))).join('');
+      (phoneUi && T.t !== me.team ? '' : alive.filter(p => p.team === T.t).map(p => row(p, '')).join(''))).join(''), '', false);
     return;
   }
-  const mine = alive.indexOf(me), top = 8;
   el('board').classList.toggle('rel', !!dip);
-  const html = alive.slice(0, top).map((p, k) => row(p, k + 1)).join('') +
-    (mine >= top ? (mine > top ? '<tr class="gap"><td></td><td>&middot;&middot;&middot;</td><td></td><td></td></tr>' : '') + row(me, mine + 1) : '');
-  el('board').innerHTML = html;
+  // Laptop: the top 5 and you, with Show all on the "..." row (not worth it for one hidden player). Phones: the top 8 and you.
+  const mine = alive.indexOf(me), fold = !phoneUi && alive.length > 6, top = phoneUi ? 8 : fold && !boardAll ? 5 : alive.length;
+  const meRow = mine >= top ? row(me, mine + 1) : '', next = mine === top; // next: you are right below the top rows, so the "..." goes under you
+  const dots = phoneUi && mine > top ? '<tr class="gap"><td></td><td>&middot;&middot;&middot;</td><td></td><td></td></tr>' : '';
+  setRows(alive.slice(0, top).map((p, k) => row(p, k + 1)).join('') + (next ? meRow : ''), next ? '' : dots + meRow, fold);
+  if (fold) { const t = boardAll ? 'Show top 5' : `Show all ${alive.length}`; if (el('moreBtn').textContent !== t) el('moreBtn').textContent = t; el('moreDots').hidden = boardAll; }
 }
 
 // Stats for the player under the mouse (a temporary aid): troops, cap, growth, land, fronts.
